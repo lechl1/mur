@@ -112,6 +112,7 @@ final class MacWindow: Window {
         if config.experimentalStackingLayout {
             for workspace in Workspace.all where workspace.stackingLayout.placements[windowId] != nil {
                 _ = workspace.stackingLayout.remove(windowId)
+                eprint("mur: \(Date.now.formatted(.iso8601)) window \(windowId) (\(macApp.rawAppBundleId ?? "?")) closed; its tile on \(workspace.name) is gone")
             }
         }
         forgetMinimizeState(of: windowId)

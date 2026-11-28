@@ -3,6 +3,7 @@ import Common
 import Foundation
 
 @MainActor public func initAppBundle() {
+    redirectStderrIfDiscarded() // mur — see DaemonLog
     fireAndForget { @MainActor in
         initTerminationHandler()
         unsafe _isCli = false

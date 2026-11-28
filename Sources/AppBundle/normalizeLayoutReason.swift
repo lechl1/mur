@@ -1,3 +1,4 @@
+import Common
 import Foundation
 
 /// mur — windows mur itself minimized on purpose (`macos-native-minimize`).
@@ -118,6 +119,9 @@ func exitMacOsNativeUnconventionalState(window: Window, prevParentKind: NonLeafT
 @MainActor
 private func dropFromStackingLayout(_ window: Window, in workspace: Workspace) {
     guard config.experimentalStackingLayout else { return }
+    if Workspace.all.contains(where: { $0.stackingLayout.placements[window.windowId] != nil }) {
+        eprint("mur: \(Date.now.formatted(.iso8601)) window \(window.windowId) (\(window.app.rawAppBundleId ?? "?")) left its tile: \(window.parent?.kind ?? .workspace)")
+    }
     workspace.stackingLayout.park(window.windowId)
     // The minimized-windows container is global, so the workspace passed in
     // isn't necessarily the one holding the window's cell (see the

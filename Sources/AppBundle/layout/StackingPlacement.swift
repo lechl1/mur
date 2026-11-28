@@ -83,10 +83,17 @@ func tryRegisterInStackingLayout(_ window: Window) {
     // (see `openedLaterIds` in `runCoordinatedRestore`).
     // mur — a window `open-layout` launched goes to its template cell, on
     // the template's workspace, instead of through the heuristics.
-    if !claimTemplateCell(window) {
-        mountInStackingLayout(window, in: workspace)
-    }
+    let wasPlaced = workspace.stackingLayout.placements[window.windowId] != nil
+    let why = claimTemplateCell(window) ? "layout template" : mountInStackingLayout(window, in: workspace)
     if let workspace = window.nodeWorkspace { tileInTreeIfInGrid(window, in: workspace) }
+    // mur — which window joined a grid, where and why: a column that keeps
+    // halving and filling again is a window coming and going, and only
+    // this line says which one. Not the startup batch, that's every window.
+    if !isStartup, !wasPlaced, let workspace = window.nodeWorkspace,
+       let span = workspace.stackingLayout.placements[window.windowId]
+    {
+        eprint("mur: \(Date.now.formatted(.iso8601)) window \(window.windowId) (\(window.app.rawAppBundleId ?? "?")) joined \(workspace.name) at lane \(span.lane0) row \(span.slot0): \(why)")
+    }
 }
 
 /// mur — a window the grid placed must be TILED in the tree too. The
@@ -129,7 +136,7 @@ func mountMovedWindowInGrid(_ window: Window, in workspace: Workspace) {
         recenterIfOffMonitor(window, in: workspace)
         return
     }
-    mountInStackingLayout(window, in: workspace)
+    _ = mountInStackingLayout(window, in: workspace)
 }
 
 @MainActor
@@ -150,8 +157,9 @@ private func recenterIfOffMonitor(_ window: Window, in workspace: Workspace) {
 }
 
 /// The placement decision itself — see `tryRegisterInStackingLayout`.
+/// Returns why the window went where it did, for the log.
 @MainActor
-private func mountInStackingLayout(_ window: Window, in workspace: Workspace) {
+private func mountInStackingLayout(_ window: Window, in workspace: Workspace) -> String {
     // IMPORTANT: this runs from MacWindow.getOrRegister during startup
     // heavy refresh, when EVERY existing window is processed. Any AX
     // call we make here can block the entire daemon if a single app's
@@ -171,7 +179,7 @@ private func mountInStackingLayout(_ window: Window, in workspace: Workspace) {
     // was, not where a new window would go.
     let unparked = workspace.stackingLayout.unpark(window.windowId)
     forgetParkedCell(window.windowId)
-    if unparked { return }
+    if unparked { return "back to where it was" }
 
     // mur — recognized terminals open in their OWN column at a fixed
     // width fraction (1/3, or 1/5 on ultrawide), independent of the
@@ -201,7 +209,7 @@ private func mountInStackingLayout(_ window: Window, in workspace: Workspace) {
                 lane: placed.lane0,
             )
         }
-        return
+        return "terminal"
     }
 
     // mur — a window of an app that had a window here before (the app
@@ -211,7 +219,7 @@ private func mountInStackingLayout(_ window: Window, in workspace: Workspace) {
         appId: appId, workspace: workspace.name, windowId: window.windowId,
         isPlaced: { workspace.stackingLayout.placements[$0] != nil },
     ), workspace.stackingLayout.placeBeside(window.windowId, cell) {
-        return
+        return "its app's ghost cell"
     }
 
     // Place heuristically for now (sync, no title). The PRECISE per-title
@@ -235,6 +243,7 @@ private func mountInStackingLayout(_ window: Window, in workspace: Workspace) {
             lane: placed.lane0,
         )
     }
+    return focusedLane.map { "new window, beside focused lane \($0)" } ?? "new window"
 }
 
 /// Windows awaiting a coordinated restore, and the debounced task that runs

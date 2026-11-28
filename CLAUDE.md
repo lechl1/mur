@@ -585,6 +585,17 @@ never fire.
 the terminal's Accessibility grant: fine for a quick look, never for the
 daemon you use.
 
+## The daemon's log (`DaemonLog.swift`)
+
+`just start` sends stderr to `/tmp/mur.log`; launched any other way (login,
+Finder, depot) macOS hands mur `/dev/null`, so `redirectStderrIfDiscarded`
+points it at `~/Library/Logs/mur.log` (rotated to `.1` past 5MB). Outside
+startup mur logs every window that **joins a grid** (where, and why:
+unparked, terminal, ghost cell, heuristic), **leaves its tile** (minimized,
+hidden, fullscreen, closed) and every ghost parked or drawn again. A column
+that keeps halving and filling is a window coming and going: these lines
+say which one.
+
 ## No restart wrapper — mur handles its own failures
 
 mur is **not** run under a crash-restarting supervisor (launchd
