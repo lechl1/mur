@@ -330,7 +330,25 @@ the two swapped workspaces. An app guess takes the entry whose title is most
 alike (`Arrangement.bestTitleMatch`: shared words, ignoring words all the
 app's entries have, like "Brave"), not the first in workspace-name order;
 `ghostWorkspace` uses the same ranking. A renamed window (browser tab)
-claims its app's ghost, so ghosts don't pile up. The old
+claims its app's ghost, so ghosts don't pile up.
+
+**Each entry carries more than its identity** (`ArrangedWindow`'s
+non-identity fields; `==` stays app + title + cwd):
+- **pid + window id**: both survive mur's own restart, so `claimAll`'s first
+  pass matches the very same window (`isSameWindow`) whatever its title has
+  become. Titles alone mismatched retitled terminals and browsers.
+- **`live`**: open at the last save, or a ghost. Every pass takes open
+  entries before ghosts, and the cwd pass takes the most alike title: two
+  terminals in one repo, rows of one column, used to take ghost entries of
+  that cwd in other columns and come back as two columns.
+- **`height`**: the row's slot weight, set back when every row of a column
+  has one.
+
+**A late window is rebuilt with what was restored before it**
+(`restoredThisRun`). While restore mode lasts, a batch for a workspace
+re-places the windows already restored there too, all ranked by their
+saved positions, so a slow window lands between its old neighbours or as
+a row of its old column, not in a new column at the end. The old
 `WindowMemory` / terminal-session spans are only the fallback for a window
 the arrangement has never seen.
 

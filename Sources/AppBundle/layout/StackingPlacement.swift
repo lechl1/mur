@@ -320,6 +320,7 @@ private func runCoordinatedRestore() async {
     }
     let isStartupRestore = unclaimedRestoreEntries > 0
         && Date.now < (restoreModeDeadline ?? .distantPast)
+    if !isStartupRestore { restoredThisRun = [:] }
 
     struct Tiled {
         let window: Window
@@ -333,6 +334,8 @@ private func runCoordinatedRestore() async {
         let slot: Int
         // The width its column had in the saved arrangement, if it has one.
         var width: CGFloat?
+        // Its row's saved weight, likewise.
+        var height: CGFloat?
     }
     // Remembered cells still up for grabs, per app — see the fallback below.
     var appSpanPool: [String: [StoredWindowState]] = [:]
@@ -395,6 +398,7 @@ private func runCoordinatedRestore() async {
         // or just a cell its app used to have (the pool below).
         var isAppPoolGuess = false
         var savedWidth: CGFloat?
+        var savedHeight: CGFloat?
         if let spot = claims[id] {
             recalled = StoredWindowState(
                 floating: false,
@@ -403,6 +407,7 @@ private func runCoordinatedRestore() async {
             )
             isAppPoolGuess = spot.isAppGuess
             savedWidth = spot.width
+            savedHeight = spot.height
         }
         if recalled == nil, sessionRestoreTerminalBundleIds.contains(appId),
            // `resolveTerminalCwd`, not `window.cwd`: a session mur itself
@@ -480,13 +485,39 @@ private func runCoordinatedRestore() async {
         let steer = isStartupRestore && !(openedLater && isAppPoolGuess)
         let targetWs = (steer && !state.workspace.isEmpty && state.workspace != curWs.name)
             ? state.workspace : curWs.name
-        tiled.append(Tiled(window: window, workspace: targetWs, lane: state.span.lane0, slot: state.span.slot0, width: savedWidth))
+        tiled.append(Tiled(
+            window: window, workspace: targetWs, lane: state.span.lane0, slot: state.span.slot0,
+            width: savedWidth, height: savedHeight,
+        ))
     }
 
     // Reconstruct each workspace's columns/rows from the tiled windows.
-    for (name, group) in Dictionary(grouping: tiled, by: \.workspace) {
+    for (name, batch) in Dictionary(grouping: tiled, by: \.workspace) {
         let workspace = Workspace.get(byName: name)
         let layout = workspace.stackingLayout
+        // mur — A LATE WINDOW GOES BACK INTO ITS PLACE, NOT AT THE END. A
+        // window that maps after the first restore pass (a slow app, a
+        // terminal mur relaunched) used to open a new column after the ones
+        // already restored, even when it was saved between them or as a row
+        // of one of them. While restore lasts, the windows restored here
+        // before are rebuilt with it, all ranked by their saved positions.
+        let batchIds = Set(batch.map { $0.window.windowId })
+        var group = batch
+        if isStartupRestore {
+            for (id, spot) in restoredThisRun where spot.workspace == name && !batchIds.contains(id) {
+                guard let window = Window.get(byId: id), window.nodeWorkspace === workspace,
+                      layout.placements[id] != nil else { continue }
+                group.append(Tiled(
+                    window: window, workspace: name, lane: spot.lane, slot: spot.slot,
+                    width: spot.width, height: spot.height,
+                ))
+            }
+            for t in batch {
+                restoredThisRun[t.window.windowId] = RestoredSpot(
+                    workspace: name, lane: t.lane, slot: t.slot, width: t.width, height: t.height,
+                )
+            }
+        }
         // mur — snapshot the width of every column that was already here
         // (keyed by a window in it), BEFORE the detach below: detaching a
         // just-mounted window closes its column, which hands its width to
@@ -536,6 +567,18 @@ private func runCoordinatedRestore() async {
             let column = laneRank[lane] ?? 0
             for (row, t) in byLane[lane]!.sorted(by: { $0.slot < $1.slot }).enumerated() {
                 layout.place(t.window.windowId, at: .single(lane: column, slot: row))
+            }
+        }
+        // Rows get their saved heights back, in a column where every row
+        // has one (a newcomer without one would get an arbitrary share).
+        let savedHeightById = Dictionary(
+            group.compactMap { t in t.height.map { (t.window.windowId, $0) } },
+            uniquingKeysWith: { first, _ in first },
+        )
+        for lane in layout.usedLanes {
+            let heights = layout.windows(in: lane).compactMap { savedHeightById[$0] }
+            if heights.count == layout.slotCount(in: lane), heights.count > 1 {
+                layout.setSlotWeights(lane: lane, weights: heights)
             }
         }
         // mur — set every column's width outright. `place()` rebalances
@@ -601,6 +644,19 @@ private func runCoordinatedRestore() async {
     if !isStartupRestore { try? await layoutWorkspaces() }
     scheduleCancellableCompleteRefreshSession(.ax("restore-window-state"))
 }
+
+/// mur — where each window the restore placed was saved, while restore
+/// mode lasts: a later batch for the same workspace is rebuilt together
+/// with these, so it lands between them instead of after them.
+private struct RestoredSpot {
+    let workspace: String
+    let lane: Int
+    let slot: Int
+    let width: CGFloat?
+    let height: CGFloat?
+}
+
+@MainActor private var restoredThisRun: [WindowId: RestoredSpot] = [:]
 
 /// One-shot guard: relaunch missing terminal sessions only on the first
 /// (startup) coordinated restore, never on later window-open batches.

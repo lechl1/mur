@@ -140,6 +140,65 @@ struct ArrangementTest {
         #expect(Arrangement.bestTitleMatch("", among: ["a"]) == nil)
     }
 
+    private func store() -> (ArrangementStore, URL) {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("mur-arr-\(UUID().uuidString).json")
+        return (ArrangementStore(url: url), url)
+    }
+
+    /// mur restarted, the app didn't: the window with the same pid and
+    /// window id is that window, whatever its title has become.
+    @Test func theSameWindowIsMatchedByItsIdsBeforeAnything() {
+        let (store, url) = store()
+        defer { try? FileManager.default.removeItem(at: url) }
+        var a = ArrangedWindow(appId: "term", title: "one", cwd: "/r", windowId: 10, pid: 7, live: true)
+        var b = ArrangedWindow(appId: "term", title: "two", cwd: "/r", windowId: 11, pid: 7, live: true)
+        store.update(live: ["6": [col(a, b)], "2": [col(w("x"))]], ids: ["6": [[10, 11]], "2": [[3]]], restoring: false)
+        let reloaded = ArrangementStore(url: url)
+        // Both retitled; b's new title is a's old one.
+        a = ArrangedWindow(appId: "term", title: "zzz", cwd: "/r", windowId: 10, pid: 7)
+        b = ArrangedWindow(appId: "term", title: "one", cwd: "/r", windowId: 11, pid: 7)
+        let claims = reloaded.claimAll([a, b])
+        #expect(claims[0]?.path == .init(column: 0, row: 0))
+        #expect(claims[1]?.path == .init(column: 0, row: 1))
+        // A recycled id in another app's process is no match.
+        #expect(!ArrangedWindow(appId: "term", title: "", windowId: 10, pid: 8).isSameWindow(as: a))
+    }
+
+    /// The reported bug: two terminals in one repo, rows of one column,
+    /// came back as two columns, each taking a ghost of that cwd elsewhere.
+    @Test func entriesOpenAtTheLastSaveComeBeforeGhosts() {
+        let (store, url) = store()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let ghost = ArrangedWindow(appId: "term", title: "old", cwd: "/r")
+        let t1 = ArrangedWindow(appId: "term", title: "Add performer", cwd: "/r")
+        let t2 = ArrangedWindow(appId: "term", title: "Consolidate apps", cwd: "/r")
+        store.update(live: ["6": [col(ghost), col(w("b")), col(t1, t2)]], ids: ["6": [[1], [2], [3, 4]]], restoring: false)
+        // The "old" terminal closes: it stays as a ghost, in front.
+        store.update(live: ["6": [col(w("b")), col(t1, t2)]], ids: ["6": [[2], [3, 4]]], restoring: false)
+        #expect(store.workspaces["6"]?.flatMap(\.windows).first(where: { $0 == ghost })?.live == false)
+        let reloaded = ArrangementStore(url: url)
+        let claims = reloaded.claimAll([
+            ArrangedWindow(appId: "term", title: "Consolidate web apps", cwd: "/r"),
+            ArrangedWindow(appId: "term", title: "Add performer dialog", cwd: "/r"),
+        ])
+        let column = reloaded.workspaces["6"]!.firstIndex { $0.windows.contains(t1) }
+        #expect(claims[0]?.path == .init(column: column!, row: 1))
+        #expect(claims[1]?.path == .init(column: column!, row: 0))
+    }
+
+    @Test func aClaimHandsBackTheRowsHeight() {
+        let (store, url) = store()
+        defer { try? FileManager.default.removeItem(at: url) }
+        var top = w("top")
+        top.height = 0.25
+        var bottom = w("bottom")
+        bottom.height = 1.75
+        store.update(live: ["2": [col(top, bottom)]], ids: ["2": [[1, 2]]], restoring: false)
+        let reloaded = ArrangementStore(url: url)
+        #expect(reloaded.claim(w("bottom"))?.height == 1.75)
+        #expect(reloaded.claim(w("top"))?.height == 0.25)
+    }
+
     /// mur's restart used to reset every column to the default width: the
     /// restore now gets back the width the column was saved with.
     @Test func claimHandsBackTheColumnsWidth() {

@@ -14,15 +14,52 @@ import Foundation
 /// whichever of its old neighbours are still there — under the window that
 /// was above it, or in a column of its own next to the column that was
 /// beside it.
+///
+/// Identity (`==`, `hash`) is app + title + cwd only. The other fields are
+/// what was true of the window when it was saved, to match it more surely
+/// and put it back more exactly; they never make two entries different
+/// windows.
 struct ArrangedWindow: Codable, Hashable {
     let appId: String
-    // periphery:ignore - read through the synthesized Hashable/Codable
-    // conformance: it is half of what tells two windows of an app apart.
     /// Normalised (`normalizedSessionTitle`), so a terminal's status glyph
     /// doesn't make it a different window.
     let title: String
     /// Terminals only: the cwd tells terminals with similar titles apart.
     var cwd: String?
+    /// The window server's id and the app's pid when it was saved. Both
+    /// survive mur's own restart (the app keeps running), so a window with
+    /// the same pair IS that window, whatever its title says now.
+    var windowId: WindowId? = nil
+    var pid: Int32? = nil
+    /// Its row's weight in the column (`slotWeight`), so rows come back at
+    /// their heights.
+    var height: CGFloat? = nil
+    /// Open when it was saved (false: a ghost). A restart restores the
+    /// screen mur quit with, so those entries are claimed before ghosts of
+    /// windows closed long ago. nil (older files) counts as open.
+    var live: Bool? = nil
+
+    static func == (a: ArrangedWindow, b: ArrangedWindow) -> Bool {
+        a.appId == b.appId && a.title == b.title && a.cwd == b.cwd
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(appId)
+        hasher.combine(title)
+        hasher.combine(cwd)
+    }
+
+    /// The same window as `other` for certain: same app, pid and window id.
+    func isSameWindow(as other: ArrangedWindow) -> Bool {
+        guard let windowId, let pid else { return false }
+        return appId == other.appId && windowId == other.windowId && pid == other.pid
+    }
+
+    func asGhost() -> ArrangedWindow {
+        var w = self
+        w.live = false
+        return w
+    }
 }
 
 struct ArrangedColumn: Codable, Equatable {
@@ -135,7 +172,7 @@ enum Arrangement {
         }
         for p in paths(saved) where !held.contains(p) {
             let col = saved[p.column]
-            let ghost = Cell(window: col.windows[p.row], from: p, liveIndex: nil)
+            let ghost = Cell(window: col.windows[p.row].asGhost(), from: p, liveIndex: nil)
             if let a = (0 ..< p.row).reversed().lazy.compactMap({ locate(Path(column: p.column, row: $0)) }).first {
                 result[a.column].cells.insert(ghost, at: a.row + 1)
             } else if let b = (p.row + 1 ..< col.windows.count).lazy.compactMap({ locate(Path(column: p.column, row: $0)) }).first {
@@ -282,13 +319,20 @@ final class ArrangementStore {
         let isAppGuess: Bool
         /// The width of the column it was saved in.
         let width: CGFloat
+        /// Its row's saved weight, if the file has one.
+        var height: CGFloat? = nil
     }
 
     func claim(_ w: ArrangedWindow) -> Claim? { claimAll([w])[0] }
 
-    /// `claim` for a whole restore batch, in passes: every window's own
-    /// entry (same identity) first, then a terminal's cwd, and only then the
-    /// app guesses. Claiming one window at a time let a window whose title
+    /// `claim` for a whole restore batch, in passes: the entry saved for the
+    /// very same window (pid + window id, `isSameWindow`) first, then every
+    /// window's own entry (same identity), then a terminal's cwd, and only
+    /// then the app guesses. Within a pass, entries open at the last save
+    /// come before ghosts, and a cwd or app match takes the most alike
+    /// title, not the first: two terminals in one repo used to take two
+    /// ghost entries of that cwd in other columns, and two rows of one
+    /// column came back as two columns. Claiming one window at a time let a window whose title
     /// had changed (a browser tab that reloaded) take, as its app guess, the
     /// entry another window of the app was about to match exactly; that one
     /// then guessed too, and two Brave windows swapped workspaces. A guess
@@ -296,25 +340,43 @@ final class ArrangementStore {
     /// not the first in workspace-name order.
     func claimAll(_ windows: [ArrangedWindow]) -> [Claim?] {
         var out = [Claim?](repeating: nil, count: windows.count)
-        func free() -> [(ws: String, path: Arrangement.Path, entry: ArrangedWindow)] {
-            workspaces.keys.sorted().flatMap { ws in
-                Arrangement.paths(workspaces[ws] ?? []).map { (ws, $0, workspaces[ws]![$0.column].windows[$0.row]) }
-            }.filter { !claimed.contains(Self.claimKey($0.ws, $0.path)) }
+        typealias Entry = (ws: String, path: Arrangement.Path, entry: ArrangedWindow)
+        func free() -> [Entry] {
+            var open: [Entry] = []
+            var ghosts: [Entry] = []
+            for ws in workspaces.keys.sorted() {
+                let columns = workspaces[ws] ?? []
+                for p in Arrangement.paths(columns) where !claimed.contains(Self.claimKey(ws, p)) {
+                    let entry: Entry = (ws, p, columns[p.column].windows[p.row])
+                    if entry.entry.live == false { ghosts.append(entry) } else { open.append(entry) }
+                }
+            }
+            return open + ghosts
         }
-        func take(_ i: Int, _ pick: (ws: String, path: Arrangement.Path, entry: ArrangedWindow), guess: Bool) {
+        func mostAlike(_ title: String, _ candidates: [Entry]) -> Entry? {
+            guard !candidates.isEmpty else { return nil }
+            return candidates[Arrangement.bestTitleMatch(title, among: candidates.map(\.entry.title)) ?? 0]
+        }
+        func take(_ i: Int, _ pick: Entry, guess: Bool) {
             claimed.insert(Self.claimKey(pick.ws, pick.path))
-            out[i] = Claim(workspace: pick.ws, path: pick.path, isAppGuess: guess, width: workspaces[pick.ws]![pick.path.column].width)
+            out[i] = Claim(
+                workspace: pick.ws, path: pick.path, isAppGuess: guess,
+                width: workspaces[pick.ws]![pick.path.column].width, height: pick.entry.height,
+            )
         }
         for (i, w) in windows.enumerated() {
+            if let pick = free().first(where: { $0.entry.isSameWindow(as: w) }) { take(i, pick, guess: false) }
+        }
+        for (i, w) in windows.enumerated() where out[i] == nil {
             if let pick = free().first(where: { $0.entry == w }) { take(i, pick, guess: false) }
         }
         for (i, w) in windows.enumerated() where out[i] == nil && w.cwd != nil {
-            if let pick = free().first(where: { $0.entry.appId == w.appId && $0.entry.cwd == w.cwd }) { take(i, pick, guess: false) }
+            if let pick = mostAlike(w.title, free().filter { $0.entry.appId == w.appId && $0.entry.cwd == w.cwd }) {
+                take(i, pick, guess: false)
+            }
         }
         for (i, w) in windows.enumerated() where out[i] == nil {
-            let mine = free().filter { $0.entry.appId == w.appId }
-            guard !mine.isEmpty else { continue }
-            take(i, mine[Arrangement.bestTitleMatch(w.title, among: mine.map(\.entry.title)) ?? 0], guess: true)
+            if let pick = mostAlike(w.title, free().filter { $0.entry.appId == w.appId }) { take(i, pick, guess: true) }
         }
         return out
     }
@@ -348,7 +410,10 @@ func arrangedWindow(_ window: Window) async -> ArrangedWindow {
     let appId = window.app.rawAppBundleId ?? ""
     let raw = (try? await window.title) ?? ""
     let cwd = sessionRestoreTerminalBundleIds.contains(appId) ? await resolveTerminalCwd(window) : nil
-    return ArrangedWindow(appId: appId, title: normalizedSessionTitle(raw) ?? raw, cwd: cwd)
+    return ArrangedWindow(
+        appId: appId, title: normalizedSessionTitle(raw) ?? raw, cwd: cwd,
+        windowId: window.windowId, pid: (window as? MacWindow)?.macApp.pid, live: true,
+    )
 }
 
 /// Save every workspace's columns as relative positions.
@@ -364,8 +429,10 @@ func captureArrangement() async {
             var windows: [ArrangedWindow] = []
             var idCol: [WindowId] = []
             for id in layout.windows(in: lane) where layout.placements[id]?.lane0 == lane {
-                guard let window = Window.get(byId: id) else { continue }
-                windows.append(await arrangedWindow(window))
+                guard let window = Window.get(byId: id), let slot = layout.placements[id]?.slot0 else { continue }
+                var arranged = await arrangedWindow(window)
+                arranged.height = layout.slotWeight(lane: lane, slot: slot)
+                windows.append(arranged)
                 idCol.append(id)
             }
             guard !windows.isEmpty else { continue }
