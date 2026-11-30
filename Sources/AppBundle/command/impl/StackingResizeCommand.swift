@@ -108,6 +108,8 @@ struct StackingResizeCommand: Command {
         } else {
             StackingResize.resizeSlot(layout: layout, lane: current.lane0, slot: current.slot0, signum: signum)
         }
+        // These are the sizes the user wants for this shape.
+        preferredSizeStore.learn(layout)
         // Window doesn't move; HUD reflects the new lane / slot weights
         // (it queries `layout.laneWeight` / `slotWeight` on update).
         StackingHud.shared.update(layout: layout, span: current)

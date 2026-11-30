@@ -127,6 +127,8 @@ private func resizeWithMouse(_ window: Window) async throws { // todo cover with
                     if let lw = result.laneWeights {
                         workspace.stackingLayout.setLaneWeights(lw)
                     }
+                    // The sizes the user wants for this shape.
+                    preferredSizeStore.learn(workspace.stackingLayout)
                     // mur — advance the baseline to the currently sampled
                     // rect. The layout pass SKIPS the dragged window
                     // (`currentlyManipulatedWithMouseWindowId`), so it
