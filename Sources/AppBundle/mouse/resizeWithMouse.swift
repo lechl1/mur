@@ -31,12 +31,33 @@ func resizedObs(_: AXObserver, ax: AXUIElement, notif: CFString, _: UnsafeMutabl
             scheduleCancellableCompleteRefreshSession(.ax(notif))
             return
         }
-        resizeWithMouseTask?.cancel()
-        resizeWithMouseTask = Task {
-            try checkCancellation()
-            try await runLightSession(.ax(notif), token) {
-                try await resizeWithMouse(window)
+        // mur — COALESCE, DON'T CANCEL. Each resize event used to cancel the
+        // session of the one before, and a drag sends them faster than a
+        // session finishes: the neighbours were laid out only when the
+        // cursor paused. The session reads the window's rect when it runs,
+        // so the newest event, run once after the current one, catches up.
+        if resizeWithMouseTask != nil {
+            pendingResizeWithMouse = (window, token, notif)
+            return
+        }
+        startResizeWithMouse(window, token, notif)
+    }
+}
+
+@MainActor private var pendingResizeWithMouse: (window: Window, token: RunSessionGuard, notif: String)? = nil
+
+@MainActor
+private func startResizeWithMouse(_ window: Window, _ token: RunSessionGuard, _ notif: String) {
+    resizeWithMouseTask = Task { @MainActor in
+        defer {
+            resizeWithMouseTask = nil
+            if let next = pendingResizeWithMouse {
+                pendingResizeWithMouse = nil
+                startResizeWithMouse(next.window, next.token, next.notif)
             }
+        }
+        try await runLightSession(.ax(notif), token) {
+            try await resizeWithMouse(window)
         }
     }
 }

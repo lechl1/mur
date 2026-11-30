@@ -211,13 +211,20 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   existing column.
 
 - **Spring animations.** Windows glide to their target rects via
-  `WindowAnimator` (critically-damped spring, stiffness 800) rather than an
-  instant `setAxFrame`. The animator drives per-frame `setAxFrame`s on a 60 fps
-  timer and lists driven windows in `animatingIds`; the AX move/resize
-  observers ignore notifications for those ids so the animation can't cause a
-  refresh storm. Master switch: the `enable-window-animations` config key
-  (default true; `WindowAnimator.enabled` reads it), for setups where the
-  AX-driven animation lags.
+  `WindowAnimator` rather than an instant `setAxFrame`: one critically
+  damped spring per window (stiffness 1800, `RectSpring`, closed form),
+  driven at up to 60 fps, with the driven windows listed in `animatingIds`
+  so the AX move/resize observers ignore our own frames. Windows that start
+  together from rest stay in lockstep. **A retarget keeps the window's
+  position and velocity** and leaves the other windows' springs alone: the
+  old shared clock restarted every animating window from rest on any new
+  target, which stuttered, worst during a mouse resize (every event
+  retargets the neighbours). An in-between frame is one size and one
+  position write, in the order that keeps the window inside the space it
+  moves through (`sizeFirst`); only the final frame does the full
+  size → position → size. A window dropped after a drag glides from where it
+  was dropped. Master switch: the `enable-window-animations` config key
+  (default true; `WindowAnimator.enabled` reads it).
 
 Implementation lives in `Sources/AppBundle/layout/StackingLayout.swift`
 (`LayoutOrientation`, `LayoutShape`, `TileSpan`, `StackingLayout`), driven by
@@ -266,6 +273,13 @@ loop alive, and both were learned from bugs that looked like layout bugs:
   (`MacWindow.registeredSerial`): its answer may be older than the window.
   The log says how long each new window took (`laid out Nms after it was
   reported`).
+
+- **Closing and mouse resizing are fast too.** The same fast path handles a
+  window closing, and asks the app again (40ms, 120ms) when it still lists
+  the window it reported destroyed. A mouse resize runs ONE session at a
+  time and keeps only the newest event for after it: each event used to
+  cancel the session before it, so the neighbouring columns and rows were
+  laid out only when the cursor paused.
 
 Symptom to recognise: mur ignores a window closing or a dragged window,
 and then **any CLI command fixes it instantly** — because a command runs a

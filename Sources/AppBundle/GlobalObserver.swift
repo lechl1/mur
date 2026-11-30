@@ -73,6 +73,12 @@ enum GlobalObserver {
                 // before resetting the mouse-manipulation state.
                 if let session = gridDragSession {
                     gridDragSession = nil
+                    // mur — the window glides from where it was dropped
+                    // into its cell. The drag cleared its last rect, and
+                    // without one it jumped there in one frame.
+                    if let window = Window.get(byId: session.windowId), window.lastAppliedLayoutPhysicalRect == nil {
+                        window.lastAppliedLayoutPhysicalRect = try? await window.getAxRect()
+                    }
                     commitStackingDrop(session)
                     // mur — a mouse drag/resize just changed the layout;
                     // persist the new state (all windows, plus terminal

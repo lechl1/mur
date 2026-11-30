@@ -283,29 +283,40 @@ func refreshObs(_: AXObserver, element: AXUIElement, notif: CFString, _: UnsafeM
 @MainActor
 private func syncWindowsOfApp(pid: pid_t) async {
     let start = Date.now
-    guard let (app, ids) = try? await MacApp.refreshAliveWindowIds(ofPid: pid) else { return }
-    let alive = ids.toSet()
     var changed = false
     var opened: [WindowId] = []
-    for window in MacWindow.allWindows where window.macApp == app && !alive.contains(window.windowId) {
-        window.garbageCollect(skipClosedWindowsCache: false)
-        changed = true
-    }
-    for windowId in ids where Window.get(byId: windowId) == nil {
-        if (try? await MacWindow.getOrRegister(windowId: windowId, macApp: app)) != nil {
+    var closed: [WindowId] = []
+    // mur — an app can still list a window it is closing when it reports
+    // it destroyed (and one it is opening may not be listed yet): ask again
+    // a beat later before leaving it to the full refresh.
+    for delay in syncRetryDelays {
+        if delay > 0 { try? await Task.sleep(nanoseconds: delay) }
+        guard let (app, ids) = try? await MacApp.refreshAliveWindowIds(ofPid: pid) else { return }
+        let alive = ids.toSet()
+        for window in MacWindow.allWindows where window.macApp == app && !alive.contains(window.windowId) {
+            window.garbageCollect(skipClosedWindowsCache: false)
+            closed.append(window.windowId)
             changed = true
-            opened.append(windowId)
         }
+        for windowId in ids where Window.get(byId: windowId) == nil {
+            if (try? await MacWindow.getOrRegister(windowId: windowId, macApp: app)) != nil {
+                changed = true
+                opened.append(windowId)
+            }
+        }
+        if changed { break }
     }
-    if changed {
-        refreshModel()
-        try? await layoutWorkspaces()
-    }
-    if !opened.isEmpty {
-        let ms = Int(Date.now.timeIntervalSince(start) * 1000)
-        eprint("mur: \(Date.now.formatted(.iso8601)) window \(opened.map(String.init).joined(separator: ", ")) laid out \(ms)ms after it was reported")
+    guard changed else { return }
+    refreshModel()
+    try? await layoutWorkspaces()
+    let ms = Int(Date.now.timeIntervalSince(start) * 1000)
+    for (ids, what) in [(opened, "opened"), (closed, "closed")] where !ids.isEmpty {
+        eprint("mur: \(Date.now.formatted(.iso8601)) window \(ids.map(String.init).joined(separator: ", ")) \(what): laid out \(ms)ms after it was reported")
     }
 }
+
+/// When `syncWindowsOfApp` asks the app again if nothing changed yet.
+private let syncRetryDelays: [UInt64] = [0, 40_000_000, 120_000_000]
 
 enum OptimalHideCorner {
     case bottomLeftCorner, bottomRightCorner

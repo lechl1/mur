@@ -6,23 +6,26 @@ import QuartzCore
 /// mur — spring-driven window animation (naru feel).
 ///
 /// The layout computes ALL target rects first, then hands the whole set to
-/// `animateBatch(_:)`. Every window animates off a **single shared progress
-/// clock** (a critically-damped spring, stiffness 800, ζ = 1 — fast, no
-/// overshoot), interpolating `from → to` by the same fraction each frame. So
-/// every window in one operation — the source and target windows / columns
-/// of a move — starts and finishes **together, in lockstep**, rather than
-/// each running its own distance-dependent spring (which read as animating
-/// "one by one"). The spring is snappy (~130 ms settle); tune `stiffness`.
+/// `animateBatch(_:)`. Each window runs its own critically-damped spring
+/// (ζ = 1, no overshoot) on each of x, y, width and height, solved in closed
+/// form (`Spring`). Windows that start together with no velocity follow the
+/// same normalised curve, so every window of one operation (the source and
+/// target columns of a move) starts and finishes in lockstep.
 ///
-/// Because the batch captures each window's CURRENT on-screen position
-/// before any window is moved, columns that swap positions animate past each
-/// other correctly (neither jumps). **Retargeting mid-flight** — moving a
-/// window while it's still animating — re-anchors the whole group to its
-/// current positions and restarts the shared clock toward the new targets.
+/// **Retargeting keeps velocity.** A window that gets a new target while it
+/// is still moving starts a new spring from where it IS, at the speed it
+/// HAS; the windows whose targets didn't change keep their springs. The
+/// earlier shared clock restarted every animating window from rest whenever
+/// any target changed: each retarget froze the whole group for a frame and
+/// then re-accelerated it. A mouse resize retargets the neighbours on every
+/// event, so they stuttered after the cursor instead of following it.
 ///
-/// Timing is display-synced via `CADisplayLink` (macOS 14+, `Timer`
-/// fallback) and redundant `setAxFrame`s (unchanged rounded pixels) are
-/// skipped, to keep the AX-driven animation smooth.
+/// **Frames are cheap.** Display-synced (`CADisplayLink`, capped at 60 Hz:
+/// every frame is an AX call into each app, and 120 Hz only doubled the
+/// backlog of a slow one), unchanged rounded rects are skipped, and an
+/// in-between frame is ONE size and ONE position write in the order that
+/// keeps the window inside the space it moves through (`sizeFirst`). The
+/// final frame uses the full size → position → size write.
 ///
 /// **Feedback guard.** Every per-frame `setAxFrame` fires an AX
 /// move/resize notification. The observers consult `isDrivingFrame(_:)` and
@@ -36,28 +39,23 @@ final class WindowAnimator {
     /// window is placed at once.
     static var enabled: Bool { config.enableWindowAnimations }
 
-    /// Critically-damped spring, mass 1. `β = √stiffness = damping/2` for
-    /// ζ = 1. Settle time scales as 1/√stiffness, so 1800 (≈2.25× the base
-    /// 800) settles ~1.5× faster — roughly 130 ms.
-    private let stiffness: CGFloat = 1800
-    private var beta: CGFloat { sqrt(stiffness) }
+    /// Critically-damped spring, mass 1: settles in roughly 130 ms.
+    private static let stiffness: CGFloat = 1800
     /// Settle tolerance in px — below this on every component a mover is
     /// treated as already at its target.
-    private let settleEps: CGFloat = 0.75
+    private static let settleEps: CGFloat = 0.75
     /// Hard cap so a stuck animation can never run forever.
-    private let maxDuration: TimeInterval = 1.0
+    private static let maxDuration: TimeInterval = 1.0
 
     private struct Anim {
-        var from: Rect
-        var to: Rect
+        var spring: RectSpring
+        let start: TimeInterval
     }
     private var anims: [WindowId: Anim] = [:]
-    /// Start time of the shared progress clock — one for the whole group.
-    private var sharedStart: TimeInterval = 0
     /// Last integer-rounded rect pushed to each window, so we skip a
-    /// `setAxFrame` when a frame's rounded pixels are unchanged (cuts
-    /// main-thread AX work, especially on the slow tail / on 120 Hz).
-    private var lastApplied: [WindowId: [Int]] = [:]
+    /// `setAxFrame` when a frame's rounded pixels are unchanged.
+    private var lastApplied: [WindowId: Rect] = [:]
+    private func same(_ a: Rect?, _ b: Rect) -> Bool { a.map { $0.isClose(to: b, eps: 0.5) } ?? false }
     /// Display-synced ticker (macOS 14+, type-erased to avoid an
     /// availability annotation on the stored property); `timer` is the
     /// macOS 13 fallback.
@@ -71,72 +69,39 @@ final class WindowAnimator {
 
     private func now() -> TimeInterval { Date().timeIntervalSinceReferenceDate }
 
-    /// Shared progress 0 → 1 for `t` seconds since `sharedStart`, following a
-    /// critically-damped spring settling (monotonic, no overshoot).
-    private func progress(_ t: CGFloat) -> CGFloat {
-        guard t > 0 else { return 0 }
-        return 1 - exp(-beta * t) * (1 + beta * t)
-    }
-
-    private func elapsed(_ t0: TimeInterval) -> CGFloat { CGFloat(max(0, t0 - sharedStart)) }
-
-    /// Animate a whole set of windows to their (already-computed) targets as
-    /// one synchronized group. Current positions are captured up front, so a
-    /// swap animates correctly and a fresh move retargets in-flight windows.
+    /// Animate a whole set of windows to their (already-computed) targets.
+    /// Every window's current position is read before any of them moves, so
+    /// columns that swap animate past each other.
     func animateBatch(_ items: [(window: Window, from: Rect?, to: Rect)]) {
         guard Self.enabled else {
             for it in items { it.window.setAxFrame(it.to.topLeftCorner, it.to.size) }
             return
         }
         let t0 = now()
-        let p = progress(elapsed(t0))
-
-        // Capture every window's current position BEFORE moving any of them,
-        // and split into no-op vs mover. Detect whether any target changed.
-        var movers: [(wid: WindowId, window: Window, current: Rect, to: Rect)] = []
-        var anyNewTarget = false
+        var started: [(Window, WindowId)] = []
         for it in items {
             let wid = it.window.windowId
-            let current: Rect
+            let next: RectSpring
             if let a = anims[wid] {
-                current = lerp(a.from, a.to, p)
-            } else if let f = it.from {
-                current = f
+                // Same target: let it run. New one: from here, at this speed.
+                if a.spring.to.isClose(to: it.to, eps: Self.settleEps) { continue }
+                next = a.spring.retargeted(to: it.to, at: CGFloat(t0 - a.start), stiffness: Self.stiffness)
+            } else if let from = it.from {
+                next = RectSpring(from: from, to: it.to)
             } else {
                 it.window.setAxFrame(it.to.topLeftCorner, it.to.size) // first placement
                 continue
             }
-            if rectClose(current, it.to) {
+            if next.isSettled(at: 0, stiffness: Self.stiffness, eps: Self.settleEps) {
                 finish(wid, to: it.to, window: it.window)
                 continue
             }
-            if anims[wid].map({ !rectClose($0.to, it.to) }) ?? true { anyNewTarget = true }
-            movers.append((wid, it.window, current, it.to))
+            anims[wid] = Anim(spring: next, start: t0)
+            animatingIds.insert(wid)
+            started.append((it.window, wid))
         }
-        guard !movers.isEmpty else { return }
-
-        if anyNewTarget {
-            // Re-anchor every currently-animating window (incl. ones not in
-            // this batch) to its current position, then restart the shared
-            // clock so the whole group moves together from now.
-            for (id, a) in anims { anims[id] = Anim(from: lerp(a.from, a.to, p), to: a.to) }
-            sharedStart = t0
-            for m in movers {
-                anims[m.wid] = Anim(from: m.current, to: m.to)
-                animatingIds.insert(m.wid)
-            }
-        } else {
-            for m in movers where anims[m.wid] == nil {
-                anims[m.wid] = Anim(from: m.current, to: m.to)
-                animatingIds.insert(m.wid)
-            }
-        }
-
-        // First frame (clock ~just reset → progress ≈ 0 → current positions).
-        let p0 = progress(elapsed(now()))
-        for m in movers where anims[m.wid] != nil {
-            applyFrame(m.window, m.wid, lerp(anims[m.wid]!.from, anims[m.wid]!.to, p0))
-        }
+        guard !started.isEmpty else { return }
+        for (window, wid) in started { step(window, wid, at: t0) }
         startTicker()
     }
 
@@ -151,11 +116,11 @@ final class WindowAnimator {
     /// Whether the animator is ACTIVELY driving `wid`'s frame right now. The
     /// AX observers / auto-fit pre-pass use this to ignore the notifications
     /// caused by our own `setAxFrame`. SELF-HEALS a stale `animatingIds`
-    /// entry (no live anim, or the shared clock has run past `maxDuration`)
-    /// so a missed cleanup can't swallow a window's events until restart.
+    /// entry (no live anim, or it has run past `maxDuration`) so a missed
+    /// cleanup can't swallow a window's events until restart.
     func isDrivingFrame(_ wid: WindowId) -> Bool {
         guard animatingIds.contains(wid) else { return false }
-        guard anims[wid] != nil, elapsed(now()) < CGFloat(maxDuration) else {
+        guard let a = anims[wid], now() - a.start < Self.maxDuration else {
             anims[wid] = nil
             animatingIds.remove(wid)
             return false
@@ -170,36 +135,26 @@ final class WindowAnimator {
         window.setAxFrame(to.topLeftCorner, to.size)
     }
 
-    /// Push a frame, skipping the AX call when the integer-rounded rect is
-    /// unchanged from the last frame we applied for this window.
-    private func applyFrame(_ window: Window, _ wid: WindowId, _ r: Rect) {
-        let rounded = [Int(r.topLeftX.rounded()), Int(r.topLeftY.rounded()),
-                       Int(r.width.rounded()), Int(r.height.rounded())]
-        if lastApplied[wid] == rounded { return }
-        lastApplied[wid] = rounded
-        window.setAxFrame(r.topLeftCorner, r.size)
-    }
-
-    private func lerp(_ a: Rect, _ b: Rect, _ p: CGFloat) -> Rect {
-        Rect(
-            topLeftX: a.topLeftX + (b.topLeftX - a.topLeftX) * p,
-            topLeftY: a.topLeftY + (b.topLeftY - a.topLeftY) * p,
-            width: max(1, a.width + (b.width - a.width) * p),
-            height: max(1, a.height + (b.height - a.height) * p),
-        )
-    }
-
-    private func rectClose(_ a: Rect, _ b: Rect) -> Bool {
-        abs(a.topLeftX - b.topLeftX) < settleEps &&
-            abs(a.topLeftY - b.topLeftY) < settleEps &&
-            abs(a.width - b.width) < settleEps &&
-            abs(a.height - b.height) < settleEps
+    /// Advance one window to time `t`: the final frame once it has settled.
+    private func step(_ window: Window, _ wid: WindowId, at t: TimeInterval) {
+        guard let a = anims[wid] else { return }
+        let e = CGFloat(t - a.start)
+        if t - a.start >= Self.maxDuration || a.spring.isSettled(at: e, stiffness: Self.stiffness, eps: Self.settleEps) {
+            finish(wid, to: a.spring.to, window: window)
+            return
+        }
+        let r = a.spring.position(at: e, stiffness: Self.stiffness).rounded()
+        let previous = lastApplied[wid]
+        if same(previous, r) { return }
+        lastApplied[wid] = r
+        window.setAxFrameForAnimation(r, sizeFirst: previous.map { sizeFirst(from: $0, to: r) } ?? true)
     }
 
     private func startTicker() {
         if displayLink != nil || timer != nil { return }
         if #available(macOS 14.0, *), let screen = NSScreen.main {
             let link = screen.displayLink(target: self, selector: #selector(onDisplayTick))
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
             link.add(to: .main, forMode: .common)
             displayLink = link
         } else {
@@ -221,17 +176,80 @@ final class WindowAnimator {
     }
 
     private func tick() {
-        let e = elapsed(now())
-        let p = progress(e)
-        let batchDone = e >= CGFloat(maxDuration) || p >= 1 - 1e-3
-        for (wid, a) in Array(anims) {
+        let t = now()
+        for wid in Array(anims.keys) {
             guard let window = Window.get(byId: wid) else { cancel(wid); continue }
-            if batchDone {
-                finish(wid, to: a.to, window: window)
-            } else {
-                applyFrame(window, wid, lerp(a.from, a.to, p))
-            }
+            step(window, wid, at: t)
         }
         if anims.isEmpty { stopTicker() }
+    }
+}
+
+/// Whether an in-between frame from `a` to `b` writes the size before the
+/// position: the order whose intermediate rect (old position + new size, or
+/// new position + old size) stays inside the space the window moves
+/// through. A window moving left while growing, its right edge fixed, would
+/// otherwise poke out past that edge for a moment, over its neighbour.
+func sizeFirst(from a: Rect, to b: Rect) -> Bool {
+    let minX = min(a.minX, b.minX), maxX = max(a.maxX, b.maxX)
+    let minY = min(a.minY, b.minY), maxY = max(a.maxY, b.maxY)
+    let inside = a.minX + b.width <= maxX + 0.5 && a.minY + b.height <= maxY + 0.5
+        && a.minX >= minX - 0.5 && a.minY >= minY - 0.5
+    return inside
+}
+
+/// A critically-damped spring per rect component, in closed form: from a
+/// displacement `x0` and a velocity `v0` at t = 0, the displacement at t is
+/// `(x0 + (v0 + βx0)t)e^{-βt}` and the velocity `(v0 - β(v0 + βx0)t)e^{-βt}`,
+/// with β = √stiffness.
+struct RectSpring {
+    let to: Rect
+    /// Displacement from `to` at t = 0: x, y, width, height.
+    let x0: [CGFloat]
+    /// Velocity at t = 0, px/s.
+    let v0: [CGFloat]
+
+    init(from: Rect, to: Rect, velocity: [CGFloat] = [0, 0, 0, 0]) {
+        self.to = to
+        x0 = zip(from.components, to.components).map { $0 - $1 }
+        v0 = velocity
+    }
+
+    func position(at t: CGFloat, stiffness: CGFloat) -> Rect {
+        let beta = stiffness.squareRoot()
+        let decay = exp(-beta * t)
+        let c = to.components
+        let p = (0 ..< 4).map { i in c[i] + (x0[i] + (v0[i] + beta * x0[i]) * t) * decay }
+        return Rect(topLeftX: p[0], topLeftY: p[1], width: max(1, p[2]), height: max(1, p[3]))
+    }
+
+    func velocity(at t: CGFloat, stiffness: CGFloat) -> [CGFloat] {
+        let beta = stiffness.squareRoot()
+        let decay = exp(-beta * t)
+        return (0 ..< 4).map { i in (v0[i] - beta * (v0[i] + beta * x0[i]) * t) * decay }
+    }
+
+    /// Where it is and how fast it goes at `t`, now heading for `target`.
+    func retargeted(to target: Rect, at t: CGFloat, stiffness: CGFloat) -> RectSpring {
+        RectSpring(from: position(at: t, stiffness: stiffness), to: target, velocity: velocity(at: t, stiffness: stiffness))
+    }
+
+    /// Within `eps` px of the target and slower than one px per frame.
+    func isSettled(at t: CGFloat, stiffness: CGFloat, eps: CGFloat) -> Bool {
+        let p = position(at: t, stiffness: stiffness)
+        return p.isClose(to: to, eps: eps) && velocity(at: t, stiffness: stiffness).allSatisfy { abs($0) < 60 }
+    }
+}
+
+extension Rect {
+    fileprivate var components: [CGFloat] { [topLeftX, topLeftY, width, height] }
+
+    func isClose(to b: Rect, eps: CGFloat) -> Bool {
+        abs(topLeftX - b.topLeftX) < eps && abs(topLeftY - b.topLeftY) < eps
+            && abs(width - b.width) < eps && abs(height - b.height) < eps
+    }
+
+    fileprivate func rounded() -> Rect {
+        Rect(topLeftX: topLeftX.rounded(), topLeftY: topLeftY.rounded(), width: width.rounded(), height: height.rounded())
     }
 }

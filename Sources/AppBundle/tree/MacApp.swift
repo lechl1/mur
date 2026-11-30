@@ -176,6 +176,22 @@ final class MacApp: AbstractApp {
         }
     }
 
+    /// One in-between animation frame: see `Window.setAxFrameForAnimation`.
+    func setAxFrameForAnimation(_ windowId: UInt32, _ rect: Rect, sizeFirst: Bool) {
+        setFrameJobs.removeValue(forKey: windowId)?.cancel()
+        setFrameJobs[windowId] = withWindowAsync(windowId) { [axApp] window, job in
+            try disableAnimations(app: axApp.threadGuarded, job) {
+                if sizeFirst { window.set(Ax.sizeAttr, rect.size) }
+                try job.checkCancellation()
+                window.set(Ax.topLeftCornerAttr, rect.topLeftCorner)
+                if !sizeFirst {
+                    try job.checkCancellation()
+                    window.set(Ax.sizeAttr, rect.size)
+                }
+            }
+        }
+    }
+
     func setAxFrameBlocking(_ windowId: UInt32, _ topLeft: CGPoint?, _ size: CGSize?) async throws {
         setFrameJobs.removeValue(forKey: windowId)?.cancel()
         try await withWindow(windowId) { [axApp] window, job in

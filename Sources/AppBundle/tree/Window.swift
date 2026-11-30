@@ -44,6 +44,11 @@ open class Window: TreeNode, Hashable {
     func getCenter() async throws -> CGPoint? { try await getAxRect()?.center }
 
     func setAxFrame(_ topLeft: CGPoint?, _ size: CGSize?) { die("Not implemented") }
+    /// mur — one in-between frame of an animation (`WindowAnimator`): a
+    /// single size and position write, size first or not. The full
+    /// `setAxFrame` writes the size twice, which an app redoes its layout for
+    /// on every frame.
+    func setAxFrameForAnimation(_ rect: Rect, sizeFirst _: Bool) { setAxFrame(rect.topLeftCorner, rect.size) }
 }
 
 enum LayoutReason: Equatable {
