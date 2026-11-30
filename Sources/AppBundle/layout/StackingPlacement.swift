@@ -761,6 +761,7 @@ func persistWindowStateAfterOpen() {
 @MainActor
 func persistWindowStateBeforeQuit() async {
     persistWindowStateTask?.cancel()
+    saveLastWorkspaces()
     if isRestoringWindowState { return }
     await persistWindowStateNow()
 }

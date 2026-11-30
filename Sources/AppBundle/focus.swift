@@ -143,6 +143,8 @@ extension Workspace {
         hasFocusedMonitorChanged = true
     }
     _lastKnownFocus = frozenFocus
+    // mur — so a restart comes back to it (`LastWorkspace.swift`).
+    if hasFocusedWorkspaceChanged || hasFocusedMonitorChanged { saveLastWorkspaces() }
 
     if onFocusChangedRecursionGuard { return }
     onFocusChangedRecursionGuard = true

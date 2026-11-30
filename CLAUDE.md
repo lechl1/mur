@@ -352,6 +352,13 @@ a row of its old column, not in a new column at the end. The old
 `WindowMemory` / terminal-session spans are only the fallback for a window
 the arrangement has never seen.
 
+**The workspace on screen comes back first** (`LastWorkspace.swift`,
+`~/.config/mur/workspaces.json`). The focused workspace and each monitor's
+visible one are saved on every workspace / monitor focus change and before
+quitting, and `restoreLastWorkspaces` shows them at startup BEFORE the
+window scan, so the restore moves the other windows away from the user's
+workspace instead of mur starting on the first one.
+
 macOS has no workspaces to read back, so at startup **every** window is
 registered into whichever workspace happens to be active. The workspace a
 window belongs to therefore only exists in mur's own memory

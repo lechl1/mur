@@ -32,7 +32,9 @@ import Foundation
         startUnixSocketServer()
         GlobalObserver.initObserver()
         Workspace.garbageCollectUnusedWorkspaces() // init workspaces
-        _ = Workspace.all.first?.focusWorkspace()
+        // mur — back on the workspace(s) shown before mur quit, before the
+        // window scan and the restore (`LastWorkspace.swift`).
+        if !restoreLastWorkspaces() { _ = Workspace.all.first?.focusWorkspace() }
         await runHeavyCompleteRefreshSession(
             .startup,
             // It's important for the first initialization to be non cancellable
