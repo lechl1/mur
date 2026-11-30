@@ -147,6 +147,12 @@ func pickTerminalSession(from saved: [TerminalSession], claimed: [TerminalSessio
 @MainActor
 func captureAllTerminalSessions() async {
     let claude = await claudeCwds()
+    let windows = Workspace.all.flatMap { ws in ws.stackingLayout.placements.keys.compactMap { Window.get(byId: $0) } }
+    // Each window's own conversation (`ClaudeSessions.swift`). Without
+    // Claude Code's per-process records (an older Claude Code) the newest
+    // transcript of the cwd is the only guess left.
+    let conversations = await claudeSessionsOfTerminals(windows)
+    let hasProcessRecords = await Task.detached { !runningClaudeSessions().isEmpty }.value
     var open: [String: [TerminalSession]] = [:]
     for workspace in Workspace.all {
         for (windowId, span) in workspace.stackingLayout.placements {
@@ -154,25 +160,24 @@ func captureAllTerminalSessions() async {
             guard sessionRestoreTerminalBundleIds.contains(window.app.rawAppBundleId ?? "") else { continue }
             guard let cwd = await resolveTerminalCwd(window) else { continue }
             lastKnownTerminalCwd[windowId] = cwd
-            let kind: TerminalSession.Kind = claude.contains(cwd) ? .claude : .shell
             let saved = terminalSessionStore.sessions(cwd: cwd)
-            // Keep the id mur already has if the transcript can't be resolved
-            // right now (a claude that just started hasn't written one yet) —
-            // dropping it would downgrade the next restore to the picker.
-            let sessionId = kind == .claude
-                ? await claudeSessionId(forCwd: cwd) ?? saved.lazy.compactMap(\.claudeSessionId).first
-                : nil
+            // The title tells the terminals in one cwd apart, so never
+            // borrow a sibling's: fall back only to what was saved for
+            // this same cell.
+            let title = normalizedSessionTitle((try? await window.title) ?? "")
+                ?? saved.first(where: { $0.workspace == workspace.name && $0.span == span })?.title
+            // Keep the id mur already has for this conversation (same
+            // title) if it can't be told right now: a claude that just
+            // started hasn't written its records yet, and dropping the id
+            // would downgrade the next restore to the picker.
+            var sessionId = conversations[windowId]
+            if sessionId == nil, claude.contains(cwd) {
+                sessionId = saved.first(where: { $0.title != nil && $0.title == title && $0.claudeSessionId != nil })?.claudeSessionId
+                if sessionId == nil, !hasProcessRecords { sessionId = await claudeSessionId(forCwd: cwd) }
+            }
+            let kind: TerminalSession.Kind = sessionId != nil || (claude.contains(cwd) && !hasProcessRecords) ? .claude : .shell
             open[cwd, default: []].append(TerminalSession(
-                cwd: cwd,
-                kind: kind,
-                workspace: workspace.name,
-                span: span,
-                claudeSessionId: sessionId,
-                // The title tells the terminals in one cwd apart, so never
-                // borrow a sibling's: fall back only to what was saved for
-                // this same cell.
-                title: normalizedSessionTitle((try? await window.title) ?? "")
-                    ?? saved.first(where: { $0.workspace == workspace.name && $0.span == span })?.title,
+                cwd: cwd, kind: kind, workspace: workspace.name, span: span, claudeSessionId: sessionId, title: title,
             ))
         }
     }
@@ -248,17 +253,41 @@ func relaunchMissingTerminalSessions() {
         let openTitles = await openTerminalTitles()
         let running = await claudeCwds()
         fputs("mur session-restore: open=\(openCwds.sorted()) titles=\(openTitles.sorted()) claude=\(running.sorted()) saved=\(terminalSessionStore.all.map(\.cwd).sorted())\n", stderr)
-        // One relaunch per cwd: several saved claude sessions in one repo
-        // would all resolve to the same newest transcript, i.e. duplicates.
-        for session in terminalSessionStore.byCwd.values.compactMap(\.first)
-            where !openCwds.contains(session.cwd)
-            && !(session.title.map(openTitles.contains) ?? false)
-            && !(session.kind == .claude && running.contains(session.cwd))
-            && FileManager.default.fileExists(atPath: session.cwd)
-        {
-            fputs("mur session-restore: relaunching \(session.cwd) (\(session.kind))\n", stderr)
+        relaunch(sessions: terminalSessionStore.byCwd, openTitles: openTitles, openCwdCounts: await openTerminalCwdCounts())
+    }
+}
+
+/// mur — relaunch EVERY saved terminal whose window is gone, not one per
+/// cwd: two terminals in one repo, often rows of one column, came back as
+/// one. A conversation with an id is its own session: relaunched unless it
+/// runs (`~/.claude/sessions`) or a window shows its title. Without an id
+/// (the picker), at most one per cwd, and none while a claude runs there:
+/// they would all resolve to the same conversation. Shells: as many as the
+/// cwd has fewer open terminals than saved ones.
+@MainActor
+private func relaunch(sessions byCwd: [String: [TerminalSession]], openTitles: Set<String>, openCwdCounts: [String: Int]) {
+    let running = runningClaudeSessions()
+    let runningIds = Set(running.map(\.sessionId))
+    var started = Set<String>()
+    for cwd in byCwd.keys.sorted() where FileManager.default.fileExists(atPath: cwd) {
+        let sessions = byCwd[cwd] ?? []
+        func spawn(_ session: TerminalSession) {
+            fputs("mur session-restore: relaunching \(session.cwd) (\(session.kind)\(session.claudeSessionId.map { " " + $0 } ?? ""))\n", stderr)
             spawnTerminalSession(session)
         }
+        let claudeRunsHere = running.contains { $0.cwd == cwd }
+        var openHere = openCwdCounts[cwd] ?? 0
+        for session in sessions where session.kind == .claude {
+            if session.title.map(openTitles.contains) ?? false { openHere -= 1; continue }
+            if let id = session.claudeSessionId {
+                if runningIds.contains(id) { openHere -= 1; continue }
+                if started.insert(id).inserted { spawn(session) }
+            } else if !claudeRunsHere, openHere <= 0, started.insert("picker:" + cwd).inserted {
+                spawn(session)
+            }
+        }
+        let shells = sessions.filter { $0.kind == .shell && !($0.title.map(openTitles.contains) ?? false) }
+        for session in shells.prefix(max(0, shells.count - max(0, openHere))) { spawn(session) }
     }
 }
 
@@ -281,6 +310,16 @@ private func openTerminalTitles() async -> Set<String> {
         if let t = normalizedSessionTitle((try? await window.title) ?? "") { titles.insert(t) }
     }
     return titles
+}
+
+/// How many open terminal windows sit in each cwd.
+@MainActor
+private func openTerminalCwdCounts() async -> [String: Int] {
+    var counts: [String: Int] = [:]
+    for window in MacWindow.allWindows where sessionRestoreTerminalBundleIds.contains(window.app.rawAppBundleId ?? "") {
+        if let cwd = await resolveTerminalCwd(window) { counts[cwd, default: 0] += 1 }
+    }
+    return counts
 }
 
 /// Working directories of the terminal windows mur currently knows about.
@@ -320,6 +359,15 @@ func resolveTerminalCwd(_ window: Window) async -> String? {
         return cwd
     }
     if let known = lastKnownTerminalCwd[window.windowId] { return known }
+    // A process mur relaunched for this window says where it was started.
+    if let pid = (window as? MacWindow)?.macApp.pid,
+       MacWindow.allWindows.count(where: { $0.macApp.pid == pid }) == 1,
+       let cwd = processArguments(pid).flatMap(workingDirectoryArgument)
+    {
+        pendingSpawnedCwds.removeAll { $0.cwd == cwd }
+        lastKnownTerminalCwd[window.windowId] = cwd
+        return cwd
+    }
     let cutoff = Date.now.addingTimeInterval(-120)
     pendingSpawnedCwds.removeAll { $0.at < cutoff }
     guard !pendingSpawnedCwds.isEmpty else { return nil }

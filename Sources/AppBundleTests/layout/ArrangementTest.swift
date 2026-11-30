@@ -186,6 +186,28 @@ struct ArrangementTest {
         #expect(claims[1]?.path == .init(column: column!, row: 0))
     }
 
+    /// The reported bug: two claude terminals in one repo, rows of one
+    /// column, relaunched after a reboot. Both are titled "Claude Code" at
+    /// first, so only their conversations tell which row is whose.
+    @Test func aTerminalTakesTheRowOfItsConversation() {
+        let (store, url) = store()
+        defer { try? FileManager.default.removeItem(at: url) }
+        var top = ArrangedWindow(appId: "term", title: "Card overlay", cwd: "/r", live: true)
+        top.claudeSession = "s-top"
+        var bottom = ArrangedWindow(appId: "term", title: "Shared status line", cwd: "/r", live: true)
+        bottom.claudeSession = "s-bottom"
+        store.update(live: ["6": [col(w("b")), col(top, bottom)]], ids: ["6": [[1], [2, 3]]], restoring: false)
+        let reloaded = ArrangementStore(url: url)
+        var first = ArrangedWindow(appId: "term", title: "Claude Code", cwd: "/r")
+        first.claudeSession = "s-bottom"
+        var second = ArrangedWindow(appId: "term", title: "Claude Code", cwd: "/r")
+        second.claudeSession = "s-top"
+        let claims = reloaded.claimAll([first, second])
+        #expect(claims[0]?.path == .init(column: 1, row: 1))
+        #expect(claims[1]?.path == .init(column: 1, row: 0))
+        #expect(claims.allSatisfy { $0?.isAppGuess == false })
+    }
+
     @Test func aClaimHandsBackTheRowsHeight() {
         let (store, url) = store()
         defer { try? FileManager.default.removeItem(at: url) }

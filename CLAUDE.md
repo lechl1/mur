@@ -382,6 +382,20 @@ non-identity fields; `==` stays app + title + cwd):
   that cwd in other columns and come back as two columns.
 - **`height`**: the row's slot weight, set back when every row of a column
   has one.
+- **`claudeSession`** (terminals): the Claude Code conversation the
+  window runs (`ClaudeSessions.swift`), claimed right after pid + window
+  id. Terminals in one repo, often rows of one column, share app and cwd,
+  and a relaunched one is titled "Claude Code" until the conversation
+  renames it, so nothing else says which row is whose. A window is tied to
+  its conversation by the `--resume <id>` its Ghostty process was started
+  with, else by its title against the running conversations' titles
+  (`~/.claude/sessions/<pid>.json` lists them; the title is the
+  transcript's last `ai-title`), else as the one window and conversation
+  left in its cwd. `terminal-sessions.json` saves the same id per window:
+  it used to save the newest transcript of the cwd for every terminal
+  there, and the relaunch started one terminal per cwd, so a column of two
+  claude terminals came back as one. Now every saved conversation that
+  isn't running is relaunched, and shells as many as the cwd is short.
 
 **A late window is rebuilt with what was restored before it**
 (`restoredThisRun`). While restore mode lasts, a batch for a workspace

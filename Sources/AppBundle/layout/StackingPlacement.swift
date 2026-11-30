@@ -348,10 +348,16 @@ private func runCoordinatedRestore() async {
     // The saved arrangement's entries are claimed for the whole batch at
     // once (`claimAll`): every exact match before any app guess.
     var identities: [(WindowId, ArrangedWindow)] = []
+    var claimable: [Window] = []
     for id in ids {
         guard let window = Window.get(byId: id), window.nodeWorkspace != nil,
               !(openedLaterIds.contains(id) && (!isStartupRestore || newInstanceWindowIds.contains(id))) else { continue }
-        identities.append((id, await arrangedWindow(window)))
+        claimable.append(window)
+    }
+    // A terminal's conversation picks its own row (`claudeSession`).
+    let conversations = await claudeSessionsOfTerminals(claimable)
+    for window in claimable {
+        identities.append((window.windowId, await arrangedWindow(window, claudeSession: conversations[window.windowId])))
     }
     var claims: [WindowId: ArrangementStore.Claim] = [:]
     for (i, claim) in arrangementStore.claimAll(identities.map(\.1)).enumerated() {

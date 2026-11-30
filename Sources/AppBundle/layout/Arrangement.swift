@@ -38,6 +38,12 @@ struct ArrangedWindow: Codable, Hashable {
     /// screen mur quit with, so those entries are claimed before ghosts of
     /// windows closed long ago. nil (older files) counts as open.
     var live: Bool? = nil
+    /// Terminals only: the Claude Code conversation it runs
+    /// (`ClaudeSessions.swift`). Several terminals in one repo, often rows
+    /// of one column, share cwd and app, and a relaunched one is titled
+    /// "Claude Code" until the conversation renames it, so only this tells
+    /// which saved row is whose.
+    var claudeSession: String? = nil
 
     static func == (a: ArrangedWindow, b: ArrangedWindow) -> Bool {
         a.appId == b.appId && a.title == b.title && a.cwd == b.cwd
@@ -375,6 +381,11 @@ final class ArrangementStore {
         for (i, w) in windows.enumerated() {
             if let pick = free().first(where: { $0.entry.isSameWindow(as: w) }) { take(i, pick, guess: false) }
         }
+        for (i, w) in windows.enumerated() where out[i] == nil && w.claudeSession != nil {
+            if let pick = free().first(where: { $0.entry.claudeSession == w.claudeSession && $0.entry.appId == w.appId }) {
+                take(i, pick, guess: false)
+            }
+        }
         for (i, w) in windows.enumerated() where out[i] == nil {
             if let pick = free().first(where: { $0.entry == w }) { take(i, pick, guess: false) }
         }
@@ -414,13 +425,13 @@ final class ArrangementStore {
 
 /// The identity mur saves a window under.
 @MainActor
-func arrangedWindow(_ window: Window) async -> ArrangedWindow {
+func arrangedWindow(_ window: Window, claudeSession: String? = nil) async -> ArrangedWindow {
     let appId = window.app.rawAppBundleId ?? ""
     let raw = (try? await window.title) ?? ""
     let cwd = sessionRestoreTerminalBundleIds.contains(appId) ? await resolveTerminalCwd(window) : nil
     return ArrangedWindow(
         appId: appId, title: normalizedSessionTitle(raw) ?? raw, cwd: cwd,
-        windowId: window.windowId, pid: (window as? MacWindow)?.macApp.pid, live: true,
+        windowId: window.windowId, pid: (window as? MacWindow)?.macApp.pid, live: true, claudeSession: claudeSession,
     )
 }
 
@@ -429,6 +440,9 @@ func arrangedWindow(_ window: Window) async -> ArrangedWindow {
 func captureArrangement() async {
     var live: [String: [ArrangedColumn]] = [:]
     var ids: [String: [[WindowId]]] = [:]
+    let conversations = await claudeSessionsOfTerminals(
+        Workspace.all.flatMap { ws in ws.stackingLayout.placements.keys.compactMap { Window.get(byId: $0) } },
+    )
     for workspace in Workspace.all {
         let layout = workspace.stackingLayout
         var cols: [ArrangedColumn] = []
@@ -438,7 +452,7 @@ func captureArrangement() async {
             var idCol: [WindowId] = []
             for id in layout.windows(in: lane) where layout.placements[id]?.lane0 == lane {
                 guard let window = Window.get(byId: id), let slot = layout.placements[id]?.slot0 else { continue }
-                var arranged = await arrangedWindow(window)
+                var arranged = await arrangedWindow(window, claudeSession: conversations[id])
                 arranged.height = layout.slotWeight(lane: lane, slot: slot)
                 windows.append(arranged)
                 idCol.append(id)
