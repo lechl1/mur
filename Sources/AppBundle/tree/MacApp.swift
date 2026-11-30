@@ -389,7 +389,10 @@ final class MacApp: AbstractApp {
         _ = await Task { @MainActor [pid, rawAppBundleId] in
             _ = MacApp.allAppsMap.removeValue(forKey: pid)
             forgetLaunchOrigin(pid: pid)
-            if let rawAppBundleId { relaunchedApps.noteTerminated(rawAppBundleId) }
+            if let rawAppBundleId {
+                relaunchedApps.noteTerminated(rawAppBundleId)
+                appInstanceCounts.noteTerminated(rawAppBundleId)
+            }
         }.result
         for (_, job) in setFrameJobs {
             job.cancel()

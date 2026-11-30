@@ -21,10 +21,13 @@ final class MacWindow: Window {
         let rect = try await macApp.getAxRect(windowId)
         let workspace: Workspace
         let why: String
+        // mur — one more window than its app ever had is a new one: it stays
+        // where it opens (`AppInstanceCounts`).
+        let isNewInstance = opensNewInstance(appId: macApp.rawAppBundleId)
         if isStartup {
             workspace = (rect?.center.monitorApproximation ?? mainMonitor).activeWorkspace
             why = "startup"
-        } else if let back = await workspaceOfRelaunchedApp(macApp, windowId: windowId) {
+        } else if !isNewInstance, let back = await workspaceOfRelaunchedApp(macApp, windowId: windowId) {
             // mur — an app that just quit and reopened (a depot update):
             // back on the workspace it was on.
             workspace = back
@@ -40,7 +43,8 @@ final class MacWindow: Window {
         // mur — where a new window went and why, for the "it opened on the
         // wrong workspace" reports: asking mur afterwards can't tell.
         if !isStartup {
-            fputs("mur: \(Date.now.formatted(.iso8601)) window \(windowId) (\(macApp.rawAppBundleId ?? "?")) opened on \(workspace.name): \(why)\n", stderr)
+            let count = isNewInstance ? ", new window (\(appInstanceCounts.count(macApp.rawAppBundleId ?? "") + 1) open)" : ""
+            fputs("mur: \(Date.now.formatted(.iso8601)) window \(windowId) (\(macApp.rawAppBundleId ?? "?")) opened on \(workspace.name): \(why)\(count)\n", stderr)
         }
         let data = try await unbindAndGetBindingDataForNewWindow(windowId, macApp, workspace, window: nil)
 
@@ -48,6 +52,8 @@ final class MacWindow: Window {
         if let existing = allWindowsMap[windowId] { return existing }
         let window = MacWindow(windowId, macApp, lastFloatingSize: rect?.size, parent: data.parent, adaptiveWeight: data.adaptiveWeight, index: data.index)
         allWindowsMap[windowId] = window
+        if let appId = macApp.rawAppBundleId { appInstanceCounts.opened(appId) }
+        if isNewInstance { newInstanceWindowIds.insert(windowId) }
         // mur — a window a mur that didn't clean up left parked off screen.
         if isStartup { reclaimParkedWindow(window, rect: rect) }
 
@@ -107,6 +113,8 @@ final class MacWindow: Window {
             return
         }
         focusStack.remove(windowId) // mur — see FocusStack
+        if let appId = macApp.rawAppBundleId { appInstanceCounts.closed(appId) }
+        newInstanceWindowIds.remove(windowId)
         // mur — drop the dead window from any workspace's stackingLayout
         // so `compactGaps()` runs and the freed lane / slot collapses.
         if config.experimentalStackingLayout {

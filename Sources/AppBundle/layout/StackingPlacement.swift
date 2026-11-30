@@ -350,7 +350,7 @@ private func runCoordinatedRestore() async {
     var identities: [(WindowId, ArrangedWindow)] = []
     for id in ids {
         guard let window = Window.get(byId: id), window.nodeWorkspace != nil,
-              !(openedLaterIds.contains(id) && !isStartupRestore) else { continue }
+              !(openedLaterIds.contains(id) && (!isStartupRestore || newInstanceWindowIds.contains(id))) else { continue }
         identities.append((id, await arrangedWindow(window)))
     }
     var claims: [WindowId: ArrangementStore.Claim] = [:]
@@ -372,7 +372,11 @@ private func runCoordinatedRestore() async {
         // stays in that cell: re-placing it from memory now would move it a
         // second time — the "new window jumps across the screen". Just
         // remember where it is, by its real title.
-        if openedLater, !isStartupRestore {
+        // Likewise in restore mode for a window that raised its app's count
+        // above what mur waits for (`AppInstanceCounts`): a ⌘N terminal in
+        // a saved repo matched a saved terminal and was moved away.
+        let isNewInstance = newInstanceWindowIds.remove(id) != nil
+        if openedLater, !isStartupRestore || isNewInstance {
             if let span = curWs.stackingLayout.placements[id] {
                 windowMemory.remember(appId: appId, title: title, workspace: curWs.name, shape: shape, span: span)
             }

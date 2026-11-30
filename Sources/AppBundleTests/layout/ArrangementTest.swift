@@ -256,3 +256,25 @@ struct RelaunchedAppsTest {
         #expect(!apps.isRelaunch("other", at: quit.addingTimeInterval(30)))
     }
 }
+
+@Suite("ArrangementOpenEntries")
+@MainActor
+struct ArrangementOpenEntriesTest {
+    /// What a restore waits for (`expectedWindowCount`): the app's windows
+    /// open at the last save, not its ghosts nor other apps' windows.
+    @Test func countsOnlyTheAppsOpenEntries() {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("mur-arr-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = ArrangementStore(url: url)
+        let t1 = ArrangedWindow(appId: "term", title: "one", cwd: "/a")
+        let t2 = ArrangedWindow(appId: "term", title: "two", cwd: "/b")
+        let x = ArrangedWindow(appId: "other", title: "x")
+        store.update(live: ["2": [ArrangedColumn(width: 0.4, windows: [t1]), ArrangedColumn(width: 0.4, windows: [t2])], "1": [ArrangedColumn(width: 0.4, windows: [x])]], ids: ["2": [[1], [2]], "1": [[3]]], restoring: false)
+        #expect(store.openEntryCount(appId: "term") == 2)
+        // t2 closes: it stays as a ghost, which no restore waits for.
+        store.update(live: ["2": [ArrangedColumn(width: 0.4, windows: [t1])], "1": [ArrangedColumn(width: 0.4, windows: [x])]], ids: ["2": [[1]], "1": [[3]]], restoring: false)
+        #expect(store.openEntryCount(appId: "term") == 1)
+        #expect(store.openEntryCount(appId: "other") == 1)
+        #expect(store.openEntryCount(appId: "none") == 0)
+    }
+}

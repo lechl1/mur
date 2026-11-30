@@ -241,6 +241,14 @@ final class ArrangementStore {
 
     var entryCount: Int { workspaces.values.reduce(0) { $0 + $1.reduce(0) { $0 + $1.windows.count } } }
 
+    /// How many of `appId`'s windows were open at the last save (ghosts
+    /// excluded): the windows of it a restore is waiting for.
+    func openEntryCount(appId: String) -> Int {
+        workspaces.values.reduce(0) { sum, columns in
+            sum + columns.reduce(0) { $0 + $1.windows.count(where: { $0.appId == appId && $0.live != false }) }
+        }
+    }
+
     /// Record the live layout. `ids` mirrors `live` (same shape). While
     /// `restoring`, the saved arrangement is the one being restored and
     /// must not be overwritten by a half-built screen: only learn which

@@ -400,6 +400,18 @@ the app's ghosts if they're all on one workspace. Only then is a window
 steered outside restore mode. An app that quit long ago still opens where
 the user is.
 
+**A window that raises its app's count is new, and stays where it opened**
+(`AppInstanceCounts.swift`). Restore mode and a relaunched app both steer
+windows mur is waiting for — and a ⌘N Ghostty window in a saved repo
+matched a saved terminal by cwd just as well, and was moved off the
+workspace it opened on. mur counts each app's windows (registration up,
+`garbageCollect` down) and knows how many it waits for
+(`expectedWindowCount`): the app's open entries in the arrangement during
+restore, its peak count in the `quitSpan` (10s) before it terminated after a
+relaunch. A window that brings the count above that is new: it skips the
+relaunch steer and the restore's claim and stays in its cell. At or below,
+it may be one coming back and is steered as before.
+
 **Restore is a window of time, not one batch** (naru's `RESTORE_SETTLE`).
 The coordinated restore is debounced 90ms, which catches every window that
 already existed — but not the ones mur is *waiting* for: a terminal mur
