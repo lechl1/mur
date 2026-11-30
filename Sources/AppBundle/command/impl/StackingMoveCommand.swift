@@ -166,6 +166,7 @@ struct StackingMoveCommand: Command {
             let neighborVisIdx = signum > 0 ? visIdx + 1 : visIdx - 1
             let hasLaneMates = layout.windows(in: myLane).count >= 2
 
+            let (lanesBefore, totalBefore) = (layout.usedLanes.count, layout.usedLaneTotal)
             if hasLaneMates {
                 // >1 window in the source column → extract into a new column.
                 // Alone in its new column, it gets back the width it had
@@ -179,6 +180,8 @@ struct StackingMoveCommand: Command {
                 // this window joined it halfway (`JoinedColumnMemory`).
                 restoreColumnLeft(by: window)
                 keepColumnWidth(of: window, in: workspace, sourceRect: rememberedRect)
+                // A full strip stays full.
+                layout.fillAfterMove(usedLanesBefore: lanesBefore, usedTotalBefore: totalBefore)
             } else if neighborVisIdx >= 0 && neighborVisIdx < used.count {
                 // Lone window + an adjacent column → merge as a new row,
                 // inserted at the slot matching the window's current
@@ -207,6 +210,8 @@ struct StackingMoveCommand: Command {
                 // The column meets it halfway, until it moves on.
                 restoreColumnLeft(by: window)
                 meetHalfway(window, joined: joined, in: workspace, windowRect: rememberedRect)
+                // Its old column is gone: the others fill its room.
+                layout.fillAfterMove(usedLanesBefore: lanesBefore, usedTotalBefore: totalBefore)
             } else {
                 // Lone window at the edge, no adjacent column → spill to the
                 // next workspace (up/down) / monitor (left/right). If there's

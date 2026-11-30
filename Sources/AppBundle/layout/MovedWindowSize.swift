@@ -139,6 +139,11 @@ struct JoinedColumnMemory {
         let mates: [WindowId]
         /// The column's rendered width then, a fraction of the lane axis.
         let width: CGFloat
+        /// The other columns then (not the joining window's own), by a
+        /// window in each, at their rendered widths. They may have grown
+        /// since (the window's old column emptied and they filled its
+        /// room), and the column grows back with them.
+        var others: [WindowId: CGFloat] = [:]
     }
 
     private(set) var entry: Entry? = nil
@@ -182,13 +187,21 @@ func renderedColumnFraction(of windowId: WindowId, in workspace: Workspace) -> C
 struct JoinedColumn {
     let mates: [WindowId]
     let width: CGFloat
+    /// See `JoinedColumnMemory.Entry.others`.
+    var others: [WindowId: CGFloat] = [:]
 }
 
 @MainActor
 func columnAboutToBeJoined(lane: Int, in workspace: Workspace, by window: Window) -> JoinedColumn? {
     let mates = workspace.stackingLayout.windows(in: lane).filter { $0 != window.windowId }
     guard let first = mates.first, let width = renderedColumnFraction(of: first, in: workspace) else { return nil }
-    return JoinedColumn(mates: mates, width: width)
+    let layout = workspace.stackingLayout
+    let own = layout.placements[window.windowId]?.lane0
+    var others: [WindowId: CGFloat] = [:]
+    for l in layout.usedLanes where l != lane && l != own {
+        if let id = layout.windows(in: l).first, let w = renderedColumnFraction(of: id, in: workspace) { others[id] = w }
+    }
+    return JoinedColumn(mates: mates, width: width, others: others)
 }
 
 /// `window` has joined `column` as a row: the column takes the width halfway
@@ -207,6 +220,7 @@ func meetHalfway(_ window: Window, joined column: JoinedColumn?, in workspace: W
     layout.keepLaneWidth(halfwayWidth(column: column.width, window: own), lane: span.lane0)
     joinedColumnMemory.joined(.init(
         windowId: window.windowId, workspace: workspace.name, mates: column.mates, width: column.width,
+        others: column.others,
     ))
 }
 
@@ -224,5 +238,16 @@ func restoreColumnLeft(by window: Window) {
     }
     if let mine = layout.placements[window.windowId], mine.lane0 <= lane, lane <= mine.lane1 { return }
     joinedColumnMemory.forget()
-    layout.keepLaneWidth(entry.width, lane: lane)
+    // Back to its old width beside the others, grown as they have grown.
+    let ws = Workspace.get(byName: entry.workspace)
+    var then: CGFloat = 0
+    var now: CGFloat = 0
+    for (id, w) in entry.others {
+        guard let span = layout.placements[id], span.lane0 != lane,
+              let current = renderedColumnFraction(of: id, in: ws) else { continue }
+        then += w
+        now += current
+    }
+    let scale = then > 0 && now > 0 ? now / then : 1
+    layout.keepLaneWidth(entry.width * scale, lane: lane)
 }

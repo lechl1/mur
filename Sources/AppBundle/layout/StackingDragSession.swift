@@ -51,6 +51,7 @@ func commitStackingDrop(_ session: StackingDragSession) {
         let rememberedRect = startMove(of: window, renderedAt: sourceRect) // a move start (`MoveSizeMemory`)
         let changesColumn = layout.placements[window.windowId]?.lane0 != cell.lane
         let joined = changesColumn ? columnAboutToBeJoined(lane: cell.lane, in: target, by: window) : nil
+        let (lanesBefore, totalBefore) = (layout.usedLanes.count, layout.usedLaneTotal)
         layout.place(window.windowId, at: .single(lane: cell.lane, slot: cell.slot))
         // Into another column: it keeps its height, at most an equal share,
         // the column it left gets its old width back, and the one it joins
@@ -59,6 +60,8 @@ func commitStackingDrop(_ session: StackingDragSession) {
             keepRowHeight(of: window, in: target, sourceRect: sourceRect)
             restoreColumnLeft(by: window)
             meetHalfway(window, joined: joined, in: target, windowRect: rememberedRect)
+            // A column it emptied: the others fill its room.
+            layout.fillAfterMove(usedLanesBefore: lanesBefore, usedTotalBefore: totalBefore)
         }
     }
 }

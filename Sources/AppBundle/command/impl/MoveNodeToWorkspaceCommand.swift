@@ -52,7 +52,9 @@ func moveWindowToWorkspace(
     // themselves pass it. Its column of its own there gets the size it had
     // when this run of moves began (`MoveSizeMemory`).
     let sourceRect = startMove(of: window, renderedAt: sourceRect ?? window.nodeWorkspace.flatMap { gridRect(of: window, in: $0) })
-    _ = window.nodeWorkspace?.stackingLayout.remove(window.windowId)
+    let source = window.nodeWorkspace?.stackingLayout
+    let (sourceLanesBefore, sourceTotalBefore) = (source?.usedLanes.count ?? 0, source?.usedLaneTotal ?? 0)
+    _ = source?.remove(window.windowId)
     let targetContainer: NonLeafTreeNodeObject = window.isFloating ? targetWorkspace : targetWorkspace.rootTilingContainer
     window.bind(to: targetContainer, adaptiveWeight: WEIGHT_AUTO, index: index)
     // mur — the grid, not the tree, decides where a window renders. Without a
@@ -71,5 +73,9 @@ func moveWindowToWorkspace(
     }
     // The column it joined halfway on the old workspace gets its width back.
     restoreColumnLeft(by: window)
+    // A full strip it left stays full.
+    if let source, source !== targetWorkspace.stackingLayout {
+        source.fillAfterMove(usedLanesBefore: sourceLanesBefore, usedTotalBefore: sourceTotalBefore)
+    }
     return .from(bool: focusFollowsWindow ? window.focusWindow() : true)
 }

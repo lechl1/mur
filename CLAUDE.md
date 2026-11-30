@@ -130,6 +130,15 @@ tree like i3/sway. This is a core design invariant: keep it that way.
     back (`restoreColumnLeft`). Otherwise the halfway width is final:
     another window's move (`startMove`) or a resize forgets it. Heights in
     portrait. It used to keep its own width outright.
+  - **A column a move empties hands its room to the others** when the
+    strip filled the screen before the move (total at least
+    `fillThreshold`): they scale in proportion to fill it again
+    (`fillAfterMove`, once per move, after the halfway width), as on a
+    close. A move that empties no column only refills a strip it left
+    narrower than the threshold: a full strip stays full. A narrower strip
+    stays centred. The column given back its width (`restoreColumnLeft`)
+    grows with the others: its old width is scaled by how much the other
+    columns have grown since it was joined (`JoinedColumnMemory.Entry.others`).
   - **Back in a column of its own, it gets back the size it had when the
     move began** (`MoveSizeMemory`). One window is remembered at a time:
     its first move (`stacking-move` on either axis, `move-node-to-*`, a

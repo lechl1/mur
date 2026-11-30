@@ -43,19 +43,25 @@ final class JoinedColumnTest: XCTestCase {
         // Column of 2 is back to its width, column of 3 meets window 1 halfway.
         XCTAssertNotEqual(a.stackingLayout.placements[1]?.lane0, a.stackingLayout.placements[2]?.lane0)
         assertEquals(a.stackingLayout.placements[1]?.lane0, a.stackingLayout.placements[3]?.lane0)
+        // Window 1's column emptied on the first drag and the others filled
+        // its room: column 3 rendered 1/3. Column 2 is back to the width it
+        // had beside column 3 (equal), grown as column 3 grew: 1/3. Column 3
+        // meets window 1 (0.6) halfway: (1/3 + 0.6) / 2.
         let w2 = width(of: 2, in: a), w3 = width(of: 3, in: a)
-        XCTAssertEqual(w3 / (w2 + w3), 0.4 / 0.6, accuracy: 0.02)
+        let halfway = (1.0 / 3 + 0.6) / 2
+        XCTAssertEqual(w3 / (w2 + w3), halfway / (halfway + 1.0 / 3), accuracy: 0.02)
         XCTAssertGreaterThan(w3, before3)
     }
 
     func testAnotherWindowsMoveMakesTheHalfwayWidthFinal() {
         let a = threeColumns()
         drag(1, into: 2, in: a)
-        let halfway = a.stackingLayout.laneWeight(lane: a.stackingLayout.placements[2]?.lane0 ?? -1)
         _ = startMove(of: Window.get(byId: 3)!, renderedAt: nil)
         drag(1, into: 3, in: a)
-        // Window 1's next move no longer restores column 2.
-        XCTAssertEqual(a.stackingLayout.laneWeight(lane: a.stackingLayout.placements[2]?.lane0 ?? -1), halfway, accuracy: 1e-9)
+        // Window 1's next move no longer restores column 2, which would
+        // put it back to 1/3 (equal to column 3, see above). It keeps its
+        // halfway width, only giving column 3 room to meet window 1.
+        XCTAssertGreaterThan(width(of: 2, in: a), 0.45)
     }
 
     func testMovingToAnotherWorkspaceRestoresTheColumnItLeft() {

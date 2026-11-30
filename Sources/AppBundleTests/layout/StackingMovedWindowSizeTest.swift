@@ -18,6 +18,50 @@ struct StackingMovedWindowSizeTest {
         return l
     }
 
+    /// The reported bug: a lone window moved into the next column as a row
+    /// left its column's room empty although the strip filled the screen.
+    @Test func aColumnEmptiedByAMoveIsFilledByTheOthers() {
+        let l = layout(widths: [0.3, 0.3, 0.6])
+        let (lanes, total) = (l.usedLanes.count, l.usedLaneTotal)
+        l.place(100, at: .single(lane: 1, slot: 1))
+        l.keepLaneWidth(0.2, lane: 0) // the joined column meets it halfway, narrower
+        l.fillAfterMove(usedLanesBefore: lanes, usedTotalBefore: total)
+        #expect(l.usedLanes.count == 2)
+        #expect(abs(l.usedLaneTotal - 1) < 1e-9)
+        // Proportions kept: 0.2 : 0.6.
+        #expect(abs(l.laneWeight(lane: 0) - 0.25) < 1e-9)
+        // Edge to edge.
+        let right = l.resolveRect(for: 102, in: avail)
+        #expect(abs((right.map { $0.topLeftX + $0.width } ?? 0) - 1000) < 1e-6)
+        #expect(abs(l.resolveRect(for: 101, in: avail)?.topLeftX ?? -1) < 1e-6)
+    }
+
+    @Test func aLoneColumnLeftByAMoveFillsTheScreen() {
+        let l = layout(widths: [0.4, 0.4])
+        let (lanes, total) = (l.usedLanes.count, l.usedLaneTotal)
+        l.place(100, at: .single(lane: 1, slot: 1))
+        l.keepLaneWidth(0.4, lane: 0)
+        l.fillAfterMove(usedLanesBefore: lanes, usedTotalBefore: total)
+        #expect(abs((l.resolveRect(for: 101, in: avail)?.width ?? 0) - 1000) < 1e-6)
+    }
+
+    @Test func aNarrowStripStaysCentredAfterAMove() {
+        let l = layout(widths: [0.2, 0.2, 0.2])
+        let (lanes, total) = (l.usedLanes.count, l.usedLaneTotal)
+        l.place(100, at: .single(lane: 1, slot: 1))
+        l.fillAfterMove(usedLanesBefore: lanes, usedTotalBefore: total)
+        #expect(abs(l.usedLaneTotal - 0.4) < 1e-9)
+    }
+
+    @Test func aMoveThatEmptiesNoColumnChangesNoWidth() {
+        let l = layout(widths: [0.5, 0.5])
+        l.place(200, at: .single(lane: 0, slot: 1))
+        let (lanes, total) = (l.usedLanes.count, l.usedLaneTotal)
+        l.keepLaneWidth(0.3, lane: 0)
+        l.fillAfterMove(usedLanesBefore: lanes, usedTotalBefore: total)
+        #expect(abs(l.laneWeight(lane: 0) - 0.3) < 1e-9)
+    }
+
     @Test func ownColumnShrinksTheOthersProportionally() {
         let l = layout(widths: [0.6, 0.4])
         l.placeInOwnLane(1, at: 2, width: 0.5)

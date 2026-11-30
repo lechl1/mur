@@ -846,6 +846,29 @@ final class StackingLayout {
     /// `StackingResize.minLaneWidth`, so a very wide window gives way a
     /// little rather than squeezing its neighbours to nothing. A lone column
     /// just takes the width and is centred.
+    /// mur — A COLUMN EMPTIED BY A MOVE HANDS ITS ROOM TO THE OTHERS, as a
+    /// closing one does (`redistributeWidthOfClosingLanes`): a lone window
+    /// moved into the next column as a row left its column's room empty, or
+    /// the strip re-centred narrower. When the strip filled the screen
+    /// before the move (`usedTotalBefore` at least `fillThreshold`), the
+    /// columns left scale in proportion to fill it again; with no column
+    /// emptied, only if the move left the strip narrower than the
+    /// threshold (a full strip stays full). A narrower strip stays
+    /// centred. Call after the whole move, the halfway width
+    /// (`meetHalfway`) included.
+    func fillAfterMove(usedLanesBefore: Int, usedTotalBefore: CGFloat) {
+        let used = usedLanes
+        guard !used.isEmpty, usedTotalBefore >= Self.fillThreshold - 1e-9 else { return }
+        var weights: [CGFloat] = (0 ..< shape.lanes).map { laneWeight(lane: $0) }
+        let total = used.reduce(0.0) { $0 + weights[$1] }
+        guard total > 0, used.count < usedLanesBefore || total < Self.fillThreshold - 1e-9 else { return }
+        for l in used { weights[l] /= total }
+        setLaneWeights(weights)
+    }
+
+    /// The used lanes' summed weight.
+    var usedLaneTotal: CGFloat { usedLanes.reduce(0.0) { $0 + laneWeight(lane: $1) } }
+
     func keepLaneWidth(_ width: CGFloat, lane: Int) {
         let used = usedLanes
         guard used.contains(lane), width > 0 else { return }
