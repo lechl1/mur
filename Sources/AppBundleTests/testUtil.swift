@@ -30,6 +30,7 @@ func setUpWorkspacesForTests() {
     focusStack = FocusStack()
     moveSizeMemory = MoveSizeMemory()
     joinedColumnMemory = JoinedColumnMemory()
+    preferredSizeStore.forgetAll()
 
     for workspace in Workspace.all {
         for child in workspace.children {

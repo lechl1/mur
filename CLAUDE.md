@@ -65,6 +65,21 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   widths and the strip re-centred, left a shrunk column's room empty; and
   "the strip keeps its total" left a 0.8 strip 0.8 wide for good, the windows
   never reaching the screen's edges.
+- **Sizes the user picks are kept per layout shape** (`PreferredSizes.swift`,
+  `~/.config/mur/preferred-sizes.json`). The shape is the orientation, the
+  number of columns and the number of rows in each, in order
+  (`landscape:1,2`; in portrait the rows, then the columns of each row:
+  the same lanes and slots). Every resize by keys or mouse records the
+  column widths and row weights for the current shape. When a workspace's
+  shape CHANGES (a window opens, closes, moves) to one with a preference,
+  the layout pass gives it those sizes, over the default rules below
+  (fill on close, halfway, equal share, a terminal's third). Never while
+  the shape holds (a resize isn't fought), never on a workspace's first
+  layout, during the startup restore or a mouse resize. An emptied
+  workspace keeps its last shape, so its next window gets the one-column
+  preference. Kept across restarts: written half a second after
+  a resize, and at once when mur quits (`flush`), so the last resize
+  isn't lost with the pending write.
 - **A closing column's space goes back to the survivors, which then FILL
   the screen.** When the last window in a column goes away, the remaining
   columns scale up **proportionally** until they cover the whole lane axis:

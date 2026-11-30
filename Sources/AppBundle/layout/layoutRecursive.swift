@@ -80,6 +80,12 @@ extension Workspace {
         let slotGap = CGFloat(context.resolvedGaps.inner.get(
             stackingLayout.shape.orientation == .landscape ? .v : .h,
         ))
+        // mur — a shape the user has sized before gets those sizes back
+        // (`PreferredSizes.swift`).
+        preferredSizeStore.layoutWillResolve(
+            stackingLayout, workspace: name,
+            allowed: !isRestoringWindowState && currentlyResizedWithMouseWindowId == nil,
+        )
 
         // mur — a column is never grown to fill the screen (fit-or-center),
         // but it IS widened to a window's minimum size, once the fill check

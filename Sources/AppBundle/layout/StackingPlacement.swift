@@ -768,6 +768,7 @@ func persistWindowStateAfterOpen() {
 func persistWindowStateBeforeQuit() async {
     persistWindowStateTask?.cancel()
     saveLastWorkspaces()
+    preferredSizeStore.flush() // the sizes picked last survive the quit
     if isRestoringWindowState { return }
     await persistWindowStateNow()
 }
