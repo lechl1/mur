@@ -257,6 +257,16 @@ loop alive, and both were learned from bugs that looked like layout bugs:
   notifications. `runLightSession` still cancels — an explicit command
   outranks a background refresh.
 
+- **A new window doesn't wait for the refresh queue.** `syncWindowsOfApp`
+  asks only the app that reported the window, registers it and lays out at
+  once, even while a full refresh is in flight. It used to be skipped then,
+  and a refresh is in flight most of the time, so a new window waited for
+  one or two full refreshes before it moved into its cell. A refresh doesn't
+  garbage-collect a window registered after it started asking the apps
+  (`MacWindow.registeredSerial`): its answer may be older than the window.
+  The log says how long each new window took (`laid out Nms after it was
+  reported`).
+
 Symptom to recognise: mur ignores a window closing or a dragged window,
 and then **any CLI command fixes it instantly** — because a command runs a
 non-cancellable light session. That is never a layout bug; the layout code

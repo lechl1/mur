@@ -206,10 +206,14 @@ func refreshModel() {
 @MainActor
 private func refresh() async throws {
     // Garbage collect terminated apps and windows before working with all windows
+    let serialBefore = MacWindow.registrationSerial
     let mapping = try await MacApp.refreshAllAndGetAliveWindowIds(frontmostAppBundleId: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
     let aliveWindowIds = mapping.values.flatMap(id).toSet()
 
     for window in MacWindow.allWindows {
+        // mur — registered while the apps were being asked: this answer may
+        // predate the window, so it says nothing about it being gone.
+        if window.registeredSerial > serialBefore { continue }
         if !aliveWindowIds.contains(window.windowId) {
             window.garbageCollect(skipClosedWindowsCache: false)
         }
@@ -267,24 +271,39 @@ func refreshObs(_: AXObserver, element: AXUIElement, notif: CFString, _: UnsafeM
 /// mur — fast path for a window opening or closing: query only the app that
 /// reported it, register its new windows, garbage-collect its dead ones and
 /// re-layout, instead of waiting for the full refresh to hear back from every
-/// app. The full refresh still follows. Skipped while a refresh is in flight
-/// so the two never interleave.
+/// app. The full refresh still follows.
+///
+/// It runs even while a refresh is in flight. It used to be skipped then,
+/// and mur's own layout keeps one in flight much of the time (`setAxFrame`
+/// → `AXMoved` → refresh), so a new window waited for a refresh that asks
+/// every app, and often for the follow-up queued behind it, before it moved
+/// into its cell. The skip guarded against that refresh's older answer
+/// garbage-collecting the window the fast path had just registered;
+/// `registeredSerial` guards against that now.
 @MainActor
 private func syncWindowsOfApp(pid: pid_t) async {
-    guard activeRefreshTask == nil else { return }
-    guard let (app, ids) = try? await MacApp.refreshAliveWindowIds(ofPid: pid), activeRefreshTask == nil else { return }
+    let start = Date.now
+    guard let (app, ids) = try? await MacApp.refreshAliveWindowIds(ofPid: pid) else { return }
     let alive = ids.toSet()
     var changed = false
+    var opened: [WindowId] = []
     for window in MacWindow.allWindows where window.macApp == app && !alive.contains(window.windowId) {
         window.garbageCollect(skipClosedWindowsCache: false)
         changed = true
     }
     for windowId in ids where Window.get(byId: windowId) == nil {
-        if (try? await MacWindow.getOrRegister(windowId: windowId, macApp: app)) != nil { changed = true }
+        if (try? await MacWindow.getOrRegister(windowId: windowId, macApp: app)) != nil {
+            changed = true
+            opened.append(windowId)
+        }
     }
     if changed {
         refreshModel()
         try? await layoutWorkspaces()
+    }
+    if !opened.isEmpty {
+        let ms = Int(Date.now.timeIntervalSince(start) * 1000)
+        eprint("mur: \(Date.now.formatted(.iso8601)) window \(opened.map(String.init).joined(separator: ", ")) laid out \(ms)ms after it was reported")
     }
 }
 

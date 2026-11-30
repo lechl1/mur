@@ -12,6 +12,11 @@ final class MacWindow: Window {
     }
 
     @MainActor static var allWindowsMap: [UInt32: MacWindow] = [:]
+    /// mur — counts registrations. A refresh that queried the apps before a
+    /// window registered (through the fast path, `syncWindowsOfApp`) never
+    /// saw it, and must not garbage-collect it for that.
+    @MainActor static var registrationSerial: UInt64 = 0
+    @MainActor private(set) var registeredSerial: UInt64 = 0
     @MainActor static var allWindows: [MacWindow] { Array(allWindowsMap.values) }
 
     @MainActor
@@ -52,6 +57,8 @@ final class MacWindow: Window {
         if let existing = allWindowsMap[windowId] { return existing }
         let window = MacWindow(windowId, macApp, lastFloatingSize: rect?.size, parent: data.parent, adaptiveWeight: data.adaptiveWeight, index: data.index)
         allWindowsMap[windowId] = window
+        registrationSerial &+= 1
+        window.registeredSerial = registrationSerial
         if let appId = macApp.rawAppBundleId { appInstanceCounts.opened(appId) }
         if isNewInstance { newInstanceWindowIds.insert(windowId) }
         // mur — a window a mur that didn't clean up left parked off screen.
