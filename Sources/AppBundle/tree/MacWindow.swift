@@ -179,6 +179,9 @@ final class MacWindow: Window {
     @MainActor
     func hideInCorner(_ corner: OptimalHideCorner) async throws {
         guard let nodeMonitor else { return }
+        // mur — a spring still running would pull it back on screen on its
+        // next frame, and it glided across the screen as it was hidden.
+        WindowAnimator.shared.cancel(windowId)
         // Don't accidentally override prevUnhiddenEmulationPosition in case of subsequent `hideInCorner` calls
         if !isHiddenInCorner {
             guard let windowRect = try await getAxRect() else { return }

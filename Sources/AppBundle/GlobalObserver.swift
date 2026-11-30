@@ -77,7 +77,7 @@ enum GlobalObserver {
                     // into its cell. The drag cleared its last rect, and
                     // without one it jumped there in one frame.
                     if let window = Window.get(byId: session.windowId), window.lastAppliedLayoutPhysicalRect == nil {
-                        window.lastAppliedLayoutPhysicalRect = try? await window.getAxRect()
+                        window.lastAppliedLayoutPhysicalRect = (try? await window.getAxRect()).flatMap { $0.isPlausibleWindowSize ? $0 : nil }
                     }
                     commitStackingDrop(session)
                     // mur — a mouse drag/resize just changed the layout;

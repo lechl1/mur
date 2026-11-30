@@ -51,4 +51,34 @@ struct WindowAnimatorTest {
         // out past the right edge for a moment.
         #expect(!sizeFirst(from: rect(100, 500), to: rect(90, 510)))
     }
+
+    /// Rounding x and width apart left a shared edge a pixel open or over.
+    @Test func neighboursRoundTheirSharedEdgeAlike() {
+        for edge: CGFloat in stride(from: 300, to: 302, by: 0.1) {
+            let a = Rect(topLeftX: 0.4, topLeftY: 0, width: edge - 0.4, height: 500).snappedToPixels()
+            let b = Rect(topLeftX: edge, topLeftY: 0, width: 1000 - edge, height: 500).snappedToPixels()
+            #expect(a.topLeftX + a.width == b.topLeftX)
+            #expect(b.topLeftX + b.width == 1000)
+        }
+    }
+
+    /// Two columns sharing an edge, both retargeted mid-flight (a key held
+    /// down): the edge stays shared at every instant, as the spring is linear.
+    @Test func retargetedNeighboursKeepTheirSharedEdge() {
+        let a = RectSpring(from: rect(0, 500), to: rect(0, 600))
+        let b = RectSpring(from: rect(500, 500), to: rect(600, 400))
+        let t: CGFloat = 0.04
+        let a2 = a.retargeted(to: rect(0, 700), at: t, stiffness: k)
+        let b2 = b.retargeted(to: rect(700, 300), at: t, stiffness: k)
+        for e: CGFloat in [0, 0.01, 0.03, 0.08, 0.2] {
+            let pa = a2.position(at: e, stiffness: k), pb = b2.position(at: e, stiffness: k)
+            #expect(abs(pa.topLeftX + pa.width - pb.topLeftX) < 1e-6)
+        }
+    }
+
+    @Test func aZeroSizeReadIsNotTrusted() {
+        #expect(!Rect(topLeftX: 10, topLeftY: 10, width: 0, height: 0).isPlausibleWindowSize)
+        #expect(!Rect(topLeftX: 10, topLeftY: 10, width: 800, height: 1).isPlausibleWindowSize)
+        #expect(rect(0, 400).isPlausibleWindowSize)
+    }
 }

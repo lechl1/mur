@@ -27,10 +27,20 @@ import QuartzCore
 /// keeps the window inside the space it moves through (`sizeFirst`). The
 /// final frame uses the full size → position → size write.
 ///
-/// **Feedback guard.** Every per-frame `setAxFrame` fires an AX
-/// move/resize notification. The observers consult `isDrivingFrame(_:)` and
-/// ignore notifications for windows we're driving, so the animation never
-/// triggers a refresh storm.
+/// **Edges are rounded, not origin and size.** Rounding x and width apart
+/// put two windows that share an edge a pixel apart or a pixel over each
+/// other, flickering from frame to frame (`snappedToPixels`).
+///
+/// **A mouse resize moves the neighbours at once.** The cursor drags one
+/// edge of the window; a spring behind it left the next column trailing,
+/// open or overlapping, until the cursor paused. While a mouse resize is in
+/// progress every other window is written straight to its rect.
+///
+/// **Feedback guard.** Every frame we write fires an AX move/resize
+/// notification, and the last one arrives after the animation has ended.
+/// The observers consult `isDrivingFrame(_:)`, which also covers
+/// `echoSpan` after our last write, so neither the animation nor its end
+/// triggers a refresh that writes every window again.
 @MainActor
 final class WindowAnimator {
     static let shared = WindowAnimator()
@@ -46,6 +56,10 @@ final class WindowAnimator {
     private static let settleEps: CGFloat = 0.75
     /// Hard cap so a stuck animation can never run forever.
     private static let maxDuration: TimeInterval = 1.0
+    /// How long the notifications of a frame we wrote count as our own.
+    private static let echoSpan: TimeInterval = 0.2
+    /// When mur last wrote each window's frame outside an animation.
+    private var lastWrite: [WindowId: TimeInterval] = [:]
 
     private struct Anim {
         var spring: RectSpring
@@ -73,11 +87,18 @@ final class WindowAnimator {
     /// Every window's current position is read before any of them moves, so
     /// columns that swap animate past each other.
     func animateBatch(_ items: [(window: Window, from: Rect?, to: Rect)]) {
+        let t0 = now()
         guard Self.enabled else {
-            for it in items { it.window.setAxFrame(it.to.topLeftCorner, it.to.size) }
+            for it in items {
+                cancel(it.window.windowId)
+                place(it.window, it.window.windowId, it.to, at: t0)
+            }
             return
         }
-        let t0 = now()
+        if currentlyResizedWithMouseWindowId != nil {
+            for it in items { followMouse(it.window, from: it.from, to: it.to, at: t0) }
+            return
+        }
         var started: [(Window, WindowId)] = []
         for it in items {
             let wid = it.window.windowId
@@ -89,7 +110,7 @@ final class WindowAnimator {
             } else if let from = it.from {
                 next = RectSpring(from: from, to: it.to)
             } else {
-                it.window.setAxFrame(it.to.topLeftCorner, it.to.size) // first placement
+                place(it.window, wid, it.to, at: t0) // first placement
                 continue
             }
             if next.isSettled(at: 0, stiffness: Self.stiffness, eps: Self.settleEps) {
@@ -111,6 +132,7 @@ final class WindowAnimator {
         anims[wid] = nil
         animatingIds.remove(wid)
         lastApplied[wid] = nil
+        lastWrite[wid] = nil
     }
 
     /// Whether the animator is ACTIVELY driving `wid`'s frame right now. The
@@ -119,6 +141,10 @@ final class WindowAnimator {
     /// entry (no live anim, or it has run past `maxDuration`) so a missed
     /// cleanup can't swallow a window's events until restart.
     func isDrivingFrame(_ wid: WindowId) -> Bool {
+        if let t = lastWrite[wid] {
+            if now() - t < Self.echoSpan { return true }
+            lastWrite[wid] = nil
+        }
         guard animatingIds.contains(wid) else { return false }
         guard let a = anims[wid], now() - a.start < Self.maxDuration else {
             anims[wid] = nil
@@ -132,7 +158,27 @@ final class WindowAnimator {
         anims[wid] = nil
         animatingIds.remove(wid)
         lastApplied[wid] = nil
+        place(window, wid, to, at: now())
+    }
+
+    /// The full size → position → size write, its echo ignored.
+    private func place(_ window: Window, _ wid: WindowId, _ to: Rect, at t: TimeInterval) {
+        lastWrite[wid] = t
         window.setAxFrame(to.topLeftCorner, to.size)
+    }
+
+    /// One frame of a mouse resize: the window goes straight to its rect,
+    /// from wherever its spring had it, in one size and one position write.
+    private func followMouse(_ window: Window, from: Rect?, to: Rect, at t: TimeInterval) {
+        let wid = window.windowId
+        let current = anims[wid].map { $0.spring.position(at: CGFloat(t - $0.start), stiffness: Self.stiffness) } ?? from
+        anims[wid] = nil
+        animatingIds.remove(wid)
+        let r = to.snappedToPixels()
+        if same(lastApplied[wid], r), current.map({ same($0, r) }) ?? false { return }
+        lastApplied[wid] = r
+        lastWrite[wid] = t
+        window.setAxFrameForAnimation(r, sizeFirst: current.map { sizeFirst(from: $0, to: r) } ?? true)
     }
 
     /// Advance one window to time `t`: the final frame once it has settled.
@@ -143,7 +189,7 @@ final class WindowAnimator {
             finish(wid, to: a.spring.to, window: window)
             return
         }
-        let r = a.spring.position(at: e, stiffness: Self.stiffness).rounded()
+        let r = a.spring.position(at: e, stiffness: Self.stiffness).snappedToPixels()
         let previous = lastApplied[wid]
         if same(previous, r) { return }
         lastApplied[wid] = r
@@ -179,6 +225,8 @@ final class WindowAnimator {
         let t = now()
         for wid in Array(anims.keys) {
             guard let window = Window.get(byId: wid) else { cancel(wid); continue }
+            // Switched off mid-flight (a config reload): straight there.
+            if !Self.enabled, let a = anims[wid] { finish(wid, to: a.spring.to, window: window); continue }
             step(window, wid, at: t)
         }
         if anims.isEmpty { stopTicker() }
@@ -249,7 +297,14 @@ extension Rect {
             && abs(width - b.width) < eps && abs(height - b.height) < eps
     }
 
-    fileprivate func rounded() -> Rect {
-        Rect(topLeftX: topLeftX.rounded(), topLeftY: topLeftY.rounded(), width: width.rounded(), height: height.rounded())
+    /// A size an AX read can trust. A window being reconfigured can report
+    /// (next to) 0×0 for a moment; it is never a tile's real size.
+    var isPlausibleWindowSize: Bool { width >= 20 && height >= 20 }
+
+    /// Each EDGE to the nearest pixel, so windows sharing an edge round it
+    /// the same way.
+    func snappedToPixels() -> Rect {
+        let x = topLeftX.rounded(), y = topLeftY.rounded()
+        return Rect(topLeftX: x, topLeftY: y, width: (topLeftX + width).rounded() - x, height: (topLeftY + height).rounded() - y)
     }
 }

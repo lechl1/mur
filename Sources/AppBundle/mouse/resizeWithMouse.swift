@@ -87,7 +87,10 @@ private func resizeWithMouse(_ window: Window) async throws { // todo cover with
              .macosPopupWindowsContainer, .macosHiddenAppsWindowsContainer:
             return // Nothing to do for floating, or unconventional windows
         case .tilingContainer:
-            guard let rect = try await window.getAxRect() else { return }
+            // A size read mid-change can come back as (next to) zero: as a
+            // sample it would collapse the column, and the next one blow it
+            // up again.
+            guard let rect = try await window.getAxRect(), rect.isPlausibleWindowSize else { return }
             guard let lastAppliedLayoutRect = window.lastAppliedLayoutPhysicalRect else { return }
             // mur — mark the resize in progress so the move handler won't
             // hijack the left/top-edge `kAXMovedNotification` into a drag.

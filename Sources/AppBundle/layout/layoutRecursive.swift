@@ -324,8 +324,13 @@ private func scheduleFillCheck(window: Window, target: Rect, in workspace: Works
         }
         // Mid-flight or under the mouse: not our rect to judge.
         if WindowAnimator.shared.isDrivingFrame(windowId) { return }
-        if windowId == currentlyManipulatedWithMouseWindowId { return }
-        guard let actual = try? await window.getAxRect() else { return }
+        if windowId == currentlyManipulatedWithMouseWindowId || currentlyResizedWithMouseWindowId != nil { return }
+        // A later layout gave it another rect: this target is stale, and
+        // writing it would shrink (or grow) the window back for a moment
+        // until the next layout. That was the flicker of a resize by keys
+        // or mouse: every step queued a check of the step before.
+        guard window.lastAppliedLayoutPhysicalRect.map({ $0.isClose(to: target, eps: 0.5) }) == true else { return }
+        guard let actual = try? await window.getAxRect(), actual.isPlausibleWindowSize else { return }
         let fills = abs(actual.width - target.width) <= fillTolerance
             && abs(actual.height - target.height) <= fillTolerance
         if fills {

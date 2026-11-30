@@ -223,7 +223,22 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   position write, in the order that keeps the window inside the space it
   moves through (`sizeFirst`); only the final frame does the full
   size → position → size. A window dropped after a drag glides from where it
-  was dropped. Master switch: the `enable-window-animations` config key
+  was dropped. Frames round each EDGE to the pixel (`snappedToPixels`),
+  not origin and size apart, so neighbours never sit a pixel open or over.
+  **During a mouse resize the other windows don't spring**: they're written
+  straight to their rects on every event, since a spring trailed the cursor
+  and left the next column open or overlapping. The notifications of our own
+  writes are ignored for `echoSpan` (0.2s) after the last one, so the end of
+  an animation no longer sets off a refresh that writes every window again.
+  **The fill check gives up on a stale target** (`scheduleFillCheck`): it
+  runs 350ms after a layout, and during a resize by keys or mouse a newer
+  layout has moved on by then; writing the old target shrank the window
+  back for a moment. It also skips while a mouse resize lasts. A size read
+  as (next to) 0×0 (`isPlausibleWindowSize`) is never used as a resize
+  sample or a drop position. Switched off (`enable-window-animations =
+  false`), no frame is ever interpolated: running springs finish at once on
+  the next tick, and a window being hidden in its corner drops its spring
+  first (a running one pulled it back on screen). Master switch: the `enable-window-animations` config key
   (default true; `WindowAnimator.enabled` reads it).
 
 Implementation lives in `Sources/AppBundle/layout/StackingLayout.swift`
