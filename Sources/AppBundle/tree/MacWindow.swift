@@ -251,8 +251,8 @@ final class MacWindow: Window {
         macApp.setAxFrame(windowId, topLeft, size)
     }
 
-    override func setAxFrameForAnimation(_ rect: Rect, sizeFirst: Bool) {
-        macApp.setAxFrameForAnimation(windowId, rect, sizeFirst: sizeFirst)
+    override func setAxFrameForAnimation(_ rect: Rect, sizeFirst: Bool, landed: @escaping @Sendable () -> Void) {
+        macApp.setAxFrameForAnimation(windowId, rect, sizeFirst: sizeFirst, landed: landed)
     }
 
     func setAxFrameBlocking(_ topLeft: CGPoint?, _ size: CGSize?) async throws {

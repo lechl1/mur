@@ -177,9 +177,12 @@ final class MacApp: AbstractApp {
     }
 
     /// One in-between animation frame: see `Window.setAxFrameForAnimation`.
-    func setAxFrameForAnimation(_ windowId: UInt32, _ rect: Rect, sizeFirst: Bool) {
+    /// `landed` runs on the app's AX thread once the frame is written (or
+    /// given up on).
+    func setAxFrameForAnimation(_ windowId: UInt32, _ rect: Rect, sizeFirst: Bool, landed: @escaping @Sendable () -> Void) {
         setFrameJobs.removeValue(forKey: windowId)?.cancel()
         setFrameJobs[windowId] = withWindowAsync(windowId) { [axApp] window, job in
+            defer { landed() }
             try disableAnimations(app: axApp.threadGuarded, job) {
                 if sizeFirst { window.set(Ax.sizeAttr, rect.size) }
                 try job.checkCancellation()

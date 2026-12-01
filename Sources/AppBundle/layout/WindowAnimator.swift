@@ -31,6 +31,16 @@ import QuartzCore
 /// put two windows that share an edge a pixel apart or a pixel over each
 /// other, flickering from frame to frame (`snappedToPixels`).
 ///
+/// **The windows of an animation move together** (a frame barrier). Every
+/// app applies its frames on its own Accessibility thread, at its own pace:
+/// the active app's window kept up while a slow app's frames piled up, each
+/// cancelling the one before, so a resized window's column mates and
+/// neighbours trailed behind it and then jumped. Now the animation clock
+/// (`clock`) only advances once every animating window has applied its
+/// last frame (`pending`, cleared by the frame's `landed`): a slow window
+/// holds the others back instead of falling behind them. One app is waited
+/// for at most `frameWait` per frame, so a hung app can't stall the rest.
+///
 /// **A mouse resize moves the neighbours at once.** The cursor drags one
 /// edge of the window; a spring behind it left the next column trailing,
 /// open or overlapping, until the cursor paused. While a mouse resize is in
@@ -61,9 +71,15 @@ final class WindowAnimator {
     /// When mur last wrote each window's frame outside an animation.
     private var lastWrite: [WindowId: TimeInterval] = [:]
 
+    private var frames = FrameBarrier()
+    private var clock: TimeInterval { frames.clock }
+
     private struct Anim {
         var spring: RectSpring
+        /// On `clock`.
         let start: TimeInterval
+        /// Real time, for `maxDuration`.
+        let began: TimeInterval
     }
     private var anims: [WindowId: Anim] = [:]
     /// Last integer-rounded rect pushed to each window, so we skip a
@@ -88,6 +104,7 @@ final class WindowAnimator {
     /// columns that swap animate past each other.
     func animateBatch(_ items: [(window: Window, from: Rect?, to: Rect)]) {
         let t0 = now()
+        let c0 = clock
         guard Self.enabled else {
             for it in items {
                 cancel(it.window.windowId)
@@ -106,7 +123,7 @@ final class WindowAnimator {
             if let a = anims[wid] {
                 // Same target: let it run. New one: from here, at this speed.
                 if a.spring.to.isClose(to: it.to, eps: Self.settleEps) { continue }
-                next = a.spring.retargeted(to: it.to, at: CGFloat(t0 - a.start), stiffness: Self.stiffness)
+                next = a.spring.retargeted(to: it.to, at: CGFloat(c0 - a.start), stiffness: Self.stiffness)
             } else if let from = it.from {
                 next = RectSpring(from: from, to: it.to)
             } else {
@@ -117,12 +134,12 @@ final class WindowAnimator {
                 finish(wid, to: it.to, window: it.window)
                 continue
             }
-            anims[wid] = Anim(spring: next, start: t0)
+            anims[wid] = Anim(spring: next, start: c0, began: t0)
             animatingIds.insert(wid)
             started.append((it.window, wid))
         }
         guard !started.isEmpty else { return }
-        for (window, wid) in started { step(window, wid, at: t0) }
+        for (window, wid) in started { step(window, wid, at: c0) }
         startTicker()
     }
 
@@ -133,6 +150,7 @@ final class WindowAnimator {
         animatingIds.remove(wid)
         lastApplied[wid] = nil
         lastWrite[wid] = nil
+        frames.forget(wid)
     }
 
     /// Whether the animator is ACTIVELY driving `wid`'s frame right now. The
@@ -146,7 +164,7 @@ final class WindowAnimator {
             lastWrite[wid] = nil
         }
         guard animatingIds.contains(wid) else { return false }
-        guard let a = anims[wid], now() - a.start < Self.maxDuration else {
+        guard let a = anims[wid], now() - a.began < Self.maxDuration else {
             anims[wid] = nil
             animatingIds.remove(wid)
             return false
@@ -158,6 +176,7 @@ final class WindowAnimator {
         anims[wid] = nil
         animatingIds.remove(wid)
         lastApplied[wid] = nil
+        frames.forget(wid)
         place(window, wid, to, at: now())
     }
 
@@ -171,21 +190,23 @@ final class WindowAnimator {
     /// from wherever its spring had it, in one size and one position write.
     private func followMouse(_ window: Window, from: Rect?, to: Rect, at t: TimeInterval) {
         let wid = window.windowId
-        let current = anims[wid].map { $0.spring.position(at: CGFloat(t - $0.start), stiffness: Self.stiffness) } ?? from
+        let current = anims[wid].map { $0.spring.position(at: CGFloat(clock - $0.start), stiffness: Self.stiffness) } ?? from
         anims[wid] = nil
         animatingIds.remove(wid)
+        frames.forget(wid)
         let r = to.snappedToPixels()
         if same(lastApplied[wid], r), current.map({ same($0, r) }) ?? false { return }
         lastApplied[wid] = r
         lastWrite[wid] = t
-        window.setAxFrameForAnimation(r, sizeFirst: current.map { sizeFirst(from: $0, to: r) } ?? true)
+        window.setAxFrameForAnimation(r, sizeFirst: current.map { sizeFirst(from: $0, to: r) } ?? true, landed: {})
     }
 
-    /// Advance one window to time `t`: the final frame once it has settled.
-    private func step(_ window: Window, _ wid: WindowId, at t: TimeInterval) {
+    /// Advance one window to `c` on the clock: the final frame once it has
+    /// settled.
+    private func step(_ window: Window, _ wid: WindowId, at c: TimeInterval) {
         guard let a = anims[wid] else { return }
-        let e = CGFloat(t - a.start)
-        if t - a.start >= Self.maxDuration || a.spring.isSettled(at: e, stiffness: Self.stiffness, eps: Self.settleEps) {
+        let e = CGFloat(c - a.start)
+        if now() - a.began >= Self.maxDuration || a.spring.isSettled(at: e, stiffness: Self.stiffness, eps: Self.settleEps) {
             finish(wid, to: a.spring.to, window: window)
             return
         }
@@ -193,11 +214,15 @@ final class WindowAnimator {
         let previous = lastApplied[wid]
         if same(previous, r) { return }
         lastApplied[wid] = r
-        window.setAxFrameForAnimation(r, sizeFirst: previous.map { sizeFirst(from: $0, to: r) } ?? true)
+        let frame = frames.wrote(wid, at: now())
+        window.setAxFrameForAnimation(r, sizeFirst: previous.map { sizeFirst(from: $0, to: r) } ?? true) {
+            DispatchQueue.main.async { MainActor.assumeIsolated { WindowAnimator.shared.frames.landed(wid, frame) } }
+        }
     }
 
     private func startTicker() {
         if displayLink != nil || timer != nil { return }
+        frames.resume(at: now())
         if #available(macOS 14.0, *), let screen = NSScreen.main {
             let link = screen.displayLink(target: self, selector: #selector(onDisplayTick))
             link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
@@ -222,15 +247,60 @@ final class WindowAnimator {
     }
 
     private func tick() {
-        let t = now()
+        frames.tick(at: now())
         for wid in Array(anims.keys) {
             guard let window = Window.get(byId: wid) else { cancel(wid); continue }
             // Switched off mid-flight (a config reload): straight there.
             if !Self.enabled, let a = anims[wid] { finish(wid, to: a.spring.to, window: window); continue }
-            step(window, wid, at: t)
+            step(window, wid, at: clock)
         }
         if anims.isEmpty { stopTicker() }
     }
+}
+
+/// The animation clock behind the frame barrier (see `WindowAnimator`):
+/// seconds of animation played, advancing with real time only while no
+/// window is still applying its last frame. A window is waited for at most
+/// `frameWait` per frame.
+struct FrameBarrier {
+    static let frameWait: TimeInterval = 0.1
+    /// The longest step in one tick, so a held clock resumes where it
+    /// stopped instead of jumping ahead.
+    static let maxStep: TimeInterval = 1.0 / 30.0
+
+    private(set) var clock: TimeInterval = 0
+    private var lastTick: TimeInterval?
+    /// The frames written but not yet applied: their number and when.
+    private var pending: [WindowId: (frame: UInt64, since: TimeInterval)] = [:]
+    private var count: UInt64 = 0
+
+    /// The ticker starts (again) at `t`: time while it was stopped is not played.
+    mutating func resume(at t: TimeInterval) { lastTick = t }
+
+    mutating func tick(at t: TimeInterval) {
+        let dt = lastTick.map { t - $0 } ?? 0
+        lastTick = t
+        if !isWaiting(at: t) { clock += min(max(0, dt), Self.maxStep) }
+    }
+
+    func isWaiting(at t: TimeInterval) -> Bool {
+        pending.values.contains { t - $0.since < Self.frameWait }
+    }
+
+    /// A frame of `wid` was written at `t`; returns its number for `landed`.
+    mutating func wrote(_ wid: WindowId, at t: TimeInterval) -> UInt64 {
+        count += 1
+        pending[wid] = (count, t)
+        return count
+    }
+
+    /// Frame `frame` of `wid` is applied. An older frame's doesn't count.
+    mutating func landed(_ wid: WindowId, _ frame: UInt64) {
+        if pending[wid]?.frame == frame { pending[wid] = nil }
+    }
+
+    /// `wid` is no longer animated.
+    mutating func forget(_ wid: WindowId) { pending[wid] = nil }
 }
 
 /// Whether an in-between frame from `a` to `b` writes the size before the

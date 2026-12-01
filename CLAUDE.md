@@ -265,7 +265,13 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   damped spring per window (stiffness 1800, `RectSpring`, closed form),
   driven at up to 60 fps, with the driven windows listed in `animatingIds`
   so the AX move/resize observers ignore our own frames. Windows that start
-  together from rest stay in lockstep. **A retarget keeps the window's
+  together from rest stay in lockstep. **The windows of an animation
+  move together** (`FrameBarrier`): each app applies its frames on its own
+  AX thread, and a slow one fell behind while the resized window (the
+  active app) ran ahead, so column mates and neighbours trailed and then
+  jumped. The clock now advances only once every animating window has
+  applied its last frame, waiting at most `frameWait` (100ms) for one app
+  per frame. **A retarget keeps the window's
   position and velocity** and leaves the other windows' springs alone: the
   old shared clock restarted every animating window from rest on any new
   target, which stuttered, worst during a mouse resize (every event
