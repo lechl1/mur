@@ -766,6 +766,10 @@ final class StackingLayout {
         return weights[lane]
     }
 
+    /// The other columns' shares while one column is being resized
+    /// (`StackingResize.sharesOfOthers`).
+    var laneResizeShares: StackingResize.LaneResizeShares?
+
     func setLaneWeights(_ weights: [CGFloat]) {
         guard weights.count == shape.lanes, weights.allSatisfy({ $0 > 0 }) else { return }
         _laneWeights = weights
@@ -1050,19 +1054,25 @@ extension StackingLayout {
     /// their own minimums. Without this the window overflows its cell
     /// and runs off the screen edge or under its neighbour. If the minimums
     /// alone exceed the screen there is nothing left to give; they overflow.
+    /// The narrowest each of `used` may render, in points along the lane
+    /// axis: the widest minimum (`minimumSizes`) of its single-lane windows.
+    func laneMinimums(used: [Int]) -> [CGFloat] {
+        let landscape = shape.orientation == .landscape
+        return used.map { lane in
+            windows(in: lane).reduce(CGFloat(0)) { acc, id in
+                guard let span = placements[id], span.lane0 == span.lane1, let size = minimumSizes[id] else { return acc }
+                return max(acc, landscape ? size.width : size.height)
+            }
+        }
+    }
+
     func laneExtents(used: [Int], laneAxisFull: CGFloat, innerGap: CGFloat) -> (offset: CGFloat, extents: [CGFloat]) {
         let totalLaneGap = max(0, CGFloat(used.count - 1)) * innerGap
         let usable = laneAxisFull - totalLaneGap
         let weights = used.map { laneWeight(lane: $0) }
         let scale = usable / Self.renderedTotal(weights.reduce(0, +))
         let base = weights.map { $0 * scale }
-        let landscape = shape.orientation == .landscape
-        let mins = used.map { lane in
-            windows(in: lane).reduce(CGFloat(0)) { acc, id in
-                guard let span = placements[id], span.lane0 == span.lane1, let size = minimumSizes[id] else { return acc }
-                return max(acc, landscape ? size.width : size.height)
-            }
-        }
+        let mins = laneMinimums(used: used)
         // Pin each lane whose share would fall below its minimum, then
         // re-share what's left among the rest, until nothing new is pinned.
         var pinned = Set<Int>()

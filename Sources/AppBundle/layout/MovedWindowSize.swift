@@ -13,6 +13,15 @@ func gridInnerGap(_ workspace: Workspace) -> CGFloat {
         .inner.get(workspace.stackingLayout.shape.orientation == .landscape ? .v : .h))
 }
 
+/// The length of `workspace`'s lane axis (width in landscape, height in
+/// portrait) and the gap between its columns.
+@MainActor
+func laneAxis(of workspace: Workspace) -> (full: CGFloat, innerGap: CGFloat) {
+    let avail = workspace.workspaceMonitor.visibleRectPaddedByOuterGaps
+    let full = workspace.stackingLayout.shape.orientation == .landscape ? avail.width : avail.height
+    return (full, gridInnerGap(workspace))
+}
+
 /// Where `window` renders in `workspace`'s grid; nil when it has no cell.
 /// Read from the grid, not `lastAppliedLayoutPhysicalRect`, which a mouse
 /// drag clears.
