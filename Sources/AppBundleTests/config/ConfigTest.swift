@@ -32,6 +32,13 @@ final class ConfigTest: XCTestCase {
         assertEquals(off.enableWindowAnimations, false)
     }
 
+    func testMinimumWindowWidthIs380UnlessSet() {
+        assertEquals(defaultConfig.minimumWindowWidth, 380)
+        let (set, errors) = parseConfig("minimum-window-width = 0")
+        assertEquals(errors, [])
+        assertEquals(set.minimumWindowWidth, 0)
+    }
+
     func testFocusFollowsMouseAcrossMonitorsIsOnUnlessTurnedOff() {
         assertEquals(defaultConfig.focusFollowsMouseAcrossMonitors, true)
         let (off, errors) = parseConfig("focus-follows-mouse-across-monitors = false")

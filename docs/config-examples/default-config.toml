@@ -32,6 +32,11 @@ focus-follows-mouse-across-monitors = true
 # and height alike; otherwise it gets a column of its own
 move-to-workspace-size-tolerance = 25
 
+# mur: the narrowest a tiled window gets, in points: a column in landscape,
+# a window of a row in portrait. Several windows side by side share the
+# screen evenly when it can't give each this much. 0 turns it off
+minimum-window-width = 380
+
 # See: https://nikitabobko.github.io/AeroSpace/guide#layouts
 # The 'accordion-padding' specifies the size of accordion padding
 # You can set 0 to disable the padding feature

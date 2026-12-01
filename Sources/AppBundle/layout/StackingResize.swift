@@ -185,7 +185,7 @@ enum StackingResize {
         let extents = layout.laneExtents(used: used, laneAxisFull: laneAxisFull, innerGap: innerGap).extents
         return OnScreen(
             widths: extents.map { $0 / usable },
-            minimums: layout.laneMinimums(used: used).map { $0 / usable },
+            minimums: layout.laneMinimums(used: used, usable: usable).map { $0 / usable },
         )
     }
 

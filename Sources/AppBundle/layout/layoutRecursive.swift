@@ -67,6 +67,7 @@ extension Workspace {
         for windowId in stackingLayout.zOrder {
             if let window = Window.get(byId: windowId) { tileInTreeIfInGrid(window, in: self) }
         }
+        stackingLayout.minimumWindowWidth = CGFloat(max(0, config.minimumWindowWidth))
         let rect = workspaceMonitor.visibleRectPaddedByOuterGaps
         // Reshape if monitor orientation has changed since last layout.
         let mon = rect

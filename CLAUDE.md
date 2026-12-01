@@ -188,6 +188,15 @@ tree like i3/sway. This is a core design invariant: keep it that way.
     `stacking-resize-lane`, a mouse resize) forgets it: those are the
     sizes the user wants now.
 
+- **No window narrower than `minimum-window-width`** (default 380pt, 0
+  turns it off; `StackingLayout.minimumWindowWidth`, set from the config
+  by every layout pass). It is a floor under every window's own minimum:
+  a column in landscape (`laneMinimums`), a window of a row in portrait
+  (`slotExtents`), and the higher of it and the window's learned minimum
+  wins. Only as far as the screen allows: n windows side by side get at
+  most `usable / n` each from it, so a crowded strip shares the screen
+  evenly instead of running off it. A window's own minimum is never cut.
+
 - **The rows fill the column** (the widths fill the row in portrait).
   `slotExtents` shares the slot axis by slot weight, but pins a row whose
   window can't be shorter (`minimumSizes`) or taller (`maximumSizes`) at

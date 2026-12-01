@@ -98,6 +98,11 @@ struct Config: ConvenienceCopyable {
     /// index as a row (`landingOfMovedWindow`).
     var moveToWorkspaceSizeTolerance: Int = 25
 
+    /// mur — the narrowest a tiled window renders, in points: a column in
+    /// landscape, a window of a row in portrait
+    /// (`StackingLayout.minimumWindowWidth`). 0 turns it off.
+    var minimumWindowWidth: Int = 380
+
     /// mur — when true (the mur default), on startup mur RELAUNCHES terminal
     /// sessions (Ghostty) whose window is no longer open, in their saved
     /// working directory, resuming `claude` for sessions that were running

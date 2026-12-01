@@ -766,6 +766,15 @@ final class StackingLayout {
         return weights[lane]
     }
 
+    /// mur — the narrowest any window renders, in points
+    /// (`minimum-window-width`, set from the config by every layout pass):
+    /// a column in landscape, a slot of a row in portrait. Only as far as
+    /// the screen allows: n columns never get more than `usable / n` each
+    /// from it, so it never pushes a column off screen. A window's own
+    /// minimum (`minimumSizes`) still wins when it is higher, and is never
+    /// cut down.
+    var minimumWindowWidth: CGFloat = 0
+
     /// The other columns' shares while one column is being resized
     /// (`StackingResize.sharesOfOthers`).
     var laneResizeShares: StackingResize.LaneResizeShares?
@@ -1054,12 +1063,21 @@ extension StackingLayout {
     /// their own minimums. Without this the window overflows its cell
     /// and runs off the screen edge or under its neighbour. If the minimums
     /// alone exceed the screen there is nothing left to give; they overflow.
+    /// The width `minimumWindowWidth` gives each of `count` windows side by
+    /// side in `usable` points.
+    func sharedMinimumWidth(count: Int, usable: CGFloat) -> CGFloat {
+        count > 0 ? max(0, min(minimumWindowWidth, usable / CGFloat(count))) : 0
+    }
+
     /// The narrowest each of `used` may render, in points along the lane
-    /// axis: the widest minimum (`minimumSizes`) of its single-lane windows.
-    func laneMinimums(used: [Int]) -> [CGFloat] {
+    /// axis (`usable` of it without gaps): the widest minimum
+    /// (`minimumSizes`) of its single-lane windows, and in landscape at
+    /// least `minimumWindowWidth`.
+    func laneMinimums(used: [Int], usable: CGFloat) -> [CGFloat] {
         let landscape = shape.orientation == .landscape
+        let floor = landscape ? sharedMinimumWidth(count: used.count, usable: usable) : 0
         return used.map { lane in
-            windows(in: lane).reduce(CGFloat(0)) { acc, id in
+            windows(in: lane).reduce(floor) { acc, id in
                 guard let span = placements[id], span.lane0 == span.lane1, let size = minimumSizes[id] else { return acc }
                 return max(acc, landscape ? size.width : size.height)
             }
@@ -1072,7 +1090,7 @@ extension StackingLayout {
         let weights = used.map { laneWeight(lane: $0) }
         let scale = usable / Self.renderedTotal(weights.reduce(0, +))
         let base = weights.map { $0 * scale }
-        let mins = laneMinimums(used: used)
+        let mins = laneMinimums(used: used, usable: usable)
         // Pin each lane whose share would fall below its minimum, then
         // re-share what's left among the rest, until nothing new is pinned.
         var pinned = Set<Int>()
@@ -1110,7 +1128,8 @@ extension StackingLayout {
         // A lone row is the whole column whatever its window's limits.
         guard slots > 1 else { return base }
         let landscape = shape.orientation == .landscape
-        var lo = [CGFloat](repeating: 0, count: slots)
+        let floor = landscape ? 0 : sharedMinimumWidth(count: slots, usable: usable)
+        var lo = [CGFloat](repeating: floor, count: slots)
         var hi = [CGFloat](repeating: .infinity, count: slots)
         for (id, span) in placements where span.lane0 == lane && span.lane1 == lane && span.slot0 == span.slot1 {
             if let size = minimumSizes[id] { lo[span.slot0] = max(lo[span.slot0], min(usable, landscape ? size.height : size.width)) }
