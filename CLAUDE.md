@@ -130,6 +130,16 @@ tree like i3/sway. This is a core design invariant: keep it that way.
     a move right lands leftmost, left rightmost, up/down beside the column
     it was above or below, a drop where it was dropped. It used to join
     the entered column as a row, at that column's width.
+  - **Or a row of the column at its old index, if its size hardly
+    changes** (`mountMovedWindow`, `landingOfMovedWindow`): by
+    `move-node-to-workspace`/`-monitor` (no entry point; a drop or an edge
+    crossing still goes where it enters), when the target has as many
+    columns as the source had and the window's cell there (that column's
+    width, an equal share of its height) is within
+    `move-to-workspace-size-tolerance` percent (default 25) of its size on
+    both axes. It goes below the row at its old row index, or after the last
+    row; the column keeps its width. Otherwise it gets its own column after
+    the others (a row below them in portrait).
   - **Into another column of the same workspace** (a lone window's
     `stacking-move` merge, a drag into another column) the window's row
     keeps its old height, **at most an equal share** (`keepSlotShare`), so

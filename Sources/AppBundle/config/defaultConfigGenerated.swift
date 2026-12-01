@@ -30,6 +30,11 @@ enable-window-animations = true
 # mur: moving the mouse onto another monitor focuses it, as a click does
 focus-follows-mouse-across-monitors = true
 
+# mur: a window moved to another workspace joins the column at the same
+# index as a row when its size changes by at most this many percent, width
+# and height alike; otherwise it gets a column of its own
+move-to-workspace-size-tolerance = 25
+
 # See: https://nikitabobko.github.io/AeroSpace/guide#layouts
 # The 'accordion-padding' specifies the size of accordion padding
 # You can set 0 to disable the padding feature

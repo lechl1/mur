@@ -53,6 +53,7 @@ func moveWindowToWorkspace(
     // when this run of moves began (`MoveSizeMemory`).
     let sourceRect = startMove(of: window, renderedAt: sourceRect ?? window.nodeWorkspace.flatMap { gridRect(of: window, in: $0) })
     let source = window.nodeWorkspace?.stackingLayout
+    let origin = source.flatMap { moveOrigin(of: window.windowId, in: $0) }
     let (sourceLanesBefore, sourceTotalBefore) = (source?.usedLanes.count ?? 0, source?.usedLaneTotal ?? 0)
     _ = source?.remove(window.windowId)
     let targetContainer: NonLeafTreeNodeObject = window.isFloating ? targetWorkspace : targetWorkspace.rootTilingContainer
@@ -66,7 +67,14 @@ func moveWindowToWorkspace(
     // column's width.
     if mountInGrid {
         if config.experimentalStackingLayout, !window.isFloating {
-            mountInOwnColumn(window, in: targetWorkspace, keeping: sourceRect, entry: entry)
+            // An entry point (a drop, a `stacking-move` over an edge) says
+            // where it goes; otherwise the column at its old index takes it as
+            // a row if its size hardly changes (`mountMovedWindow`).
+            if let entry {
+                mountInOwnColumn(window, in: targetWorkspace, keeping: sourceRect, entry: entry)
+            } else {
+                mountMovedWindow(window, in: targetWorkspace, from: origin, keeping: sourceRect)
+            }
         } else {
             mountMovedWindowInGrid(window, in: targetWorkspace)
         }

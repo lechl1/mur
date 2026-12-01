@@ -93,6 +93,11 @@ struct Config: ConvenienceCopyable {
     /// monitor focuses that monitor's workspace, like a click on it does.
     var focusFollowsMouseAcrossMonitors: Bool = true
 
+    /// mur — how far, in percent, a window moved to another workspace may
+    /// change size (width or height) and still join the column at the same
+    /// index as a row (`landingOfMovedWindow`).
+    var moveToWorkspaceSizeTolerance: Int = 25
+
     /// mur — when true (the mur default), on startup mur RELAUNCHES terminal
     /// sessions (Ghostty) whose window is no longer open, in their saved
     /// working directory, resuming `claude` for sessions that were running

@@ -251,3 +251,96 @@ func restoreColumnLeft(by window: Window) {
     let scale = then > 0 && now > 0 ? now / then : 1
     layout.keepLaneWidth(entry.width * scale, lane: lane)
 }
+
+/// mur — WHERE A WINDOW MOVED TO ANOTHER WORKSPACE LANDS (see CLAUDE.md).
+/// Its column and row there, counted among the used ones, and how many
+/// columns its workspace had. Rows and columns swap in portrait: these are
+/// lanes and slots.
+struct MoveOrigin: Equatable {
+    let column: Int
+    let columns: Int
+    let row: Int
+}
+
+/// Read before the window leaves `layout`.
+func moveOrigin(of windowId: WindowId, in layout: StackingLayout) -> MoveOrigin? {
+    guard let span = layout.placements[windowId] else { return nil }
+    let used = layout.usedLanes
+    guard let column = used.firstIndex(of: span.lane0) else { return nil }
+    let row = layout.windows(in: span.lane0).firstIndex(of: windowId) ?? span.slot0
+    return MoveOrigin(column: column, columns: used.count, row: row)
+}
+
+enum MoveLanding: Equatable {
+    /// A column of its own after the others (a row below them in portrait).
+    case ownColumn
+    /// A row of the used lane `lane`, inserted at `slot`.
+    case row(lane: Int, slot: Int)
+}
+
+/// `new` is within `tolerance` (0.25 = ±25%) of `old`.
+func isWithinTolerance(_ new: CGFloat, of old: CGFloat, _ tolerance: CGFloat) -> Bool {
+    old > 0 && abs(new - old) <= old * tolerance
+}
+
+/// The row a window from row `row` takes in a column of `rows` rows: below
+/// the one at its index, or after the last one.
+func rowInsertionSlot(row: Int, rows: Int) -> Int { min(row + 1, rows) }
+
+/// A window that was in column `origin.column` of `origin.columns` joins the
+/// column at the same index on `dest` as a row, if `dest` has as many
+/// columns and the window's cell there (the column's width, an equal share
+/// of its height) is within `tolerance` of `windowSize` on both axes. Else
+/// it gets a column of its own. `windowSize` is along the lane axis, then
+/// the slot axis (width, height in landscape).
+@MainActor
+func landingOfMovedWindow(
+    origin: MoveOrigin,
+    windowSize: (lane: CGFloat, slot: CGFloat),
+    in dest: Workspace,
+    tolerance: CGFloat,
+) -> MoveLanding {
+    let layout = dest.stackingLayout
+    let used = layout.usedLanes
+    guard used.count == origin.columns, origin.column < used.count else { return .ownColumn }
+    let lane = used[origin.column]
+    let avail = dest.workspaceMonitor.visibleRectPaddedByOuterGaps
+    let landscape = layout.shape.orientation == .landscape
+    let gap = gridInnerGap(dest)
+    let extents = layout.laneExtents(used: used, laneAxisFull: landscape ? avail.width : avail.height, innerGap: gap).extents
+    let rows = layout.slotCount(in: lane)
+    let slotAxis = landscape ? avail.height : avail.width
+    let rowExtent = (slotAxis - CGFloat(rows) * gap) / CGFloat(rows + 1)
+    guard isWithinTolerance(extents[origin.column], of: windowSize.lane, tolerance),
+          isWithinTolerance(rowExtent, of: windowSize.slot, tolerance)
+    else { return .ownColumn }
+    return .row(lane: lane, slot: rowInsertionSlot(row: origin.row, rows: rows))
+}
+
+/// Mounts a window moved to `dest` from `origin` (see `landingOfMovedWindow`).
+/// Without an origin or a source rect it gets a column of its own.
+@MainActor
+func mountMovedWindow(_ window: Window, in dest: Workspace, from origin: MoveOrigin?, keeping sourceRect: Rect?) {
+    let landscape = dest.stackingLayout.shape.orientation == .landscape
+    let landing: MoveLanding = if let origin, let sourceRect {
+        landingOfMovedWindow(
+            origin: origin,
+            windowSize: landscape ? (sourceRect.width, sourceRect.height) : (sourceRect.height, sourceRect.width),
+            in: dest,
+            tolerance: CGFloat(max(0, config.moveToWorkspaceSizeTolerance)) / 100,
+        )
+    } else {
+        .ownColumn
+    }
+    switch landing {
+        case .ownColumn:
+            mountInOwnColumn(window, in: dest, keeping: sourceRect, entry: nil)
+        case .row(let lane, let slot):
+            let layout = dest.stackingLayout
+            layout.place(window.windowId, at: .single(lane: lane, slot: slot))
+            // An equal share, whatever weight its new row started with.
+            if let span = layout.placements[window.windowId] {
+                layout.keepSlotShare(1 / CGFloat(layout.slotCount(in: span.lane0)), lane: span.lane0, slot: span.slot0)
+            }
+    }
+}
