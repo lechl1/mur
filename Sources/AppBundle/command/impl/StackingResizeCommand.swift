@@ -14,9 +14,9 @@ import Foundation
 /// Positional: the arrow pointing towards the centre of the grid grows,
 /// the opposite shrinks. On the COLUMN (lane) axis the other columns give
 /// or take the difference in proportion (`resizeLaneWidth`), so the strip
-/// fills the screen. The ROW (slot) axis, which fills the column, walks the
-/// discrete fraction ladder (1/16 ↔ 1/2 ↔ 15/16), redistributing among the
-/// other rows.
+/// fills the screen. The ROW (slot) axis, which fills the column, moves by
+/// the same step, redistributing among the other rows. The step is the
+/// config's `resize-step` (`StackingResize.keyStep`).
 struct StackingResizeCommand: Command {
     let args: StackingResizeCmdArgs
     /*conforms*/ let shouldResetClosedWindowsCache = false
@@ -104,9 +104,21 @@ struct StackingResizeCommand: Command {
 
         if isLaneAxis {
             // The other columns give or take the difference (matches the mouse resize).
-            StackingResize.resizeLaneWidth(layout: layout, lane: current.lane0, signum: signum, axis: laneAxis(of: workspace))
+            StackingResize.resizeLaneWidth(
+                layout: layout,
+                lane: current.lane0,
+                signum: signum,
+                step: StackingResize.keyStep(config.resizeStep),
+                axis: laneAxis(of: workspace),
+            )
         } else {
-            StackingResize.resizeSlot(layout: layout, lane: current.lane0, slot: current.slot0, signum: signum)
+            StackingResize.resizeSlot(
+                layout: layout,
+                lane: current.lane0,
+                slot: current.slot0,
+                signum: signum,
+                step: StackingResize.keyStep(config.resizeStep),
+            )
         }
         // These are the sizes the user wants for this shape.
         preferredSizeStore.learn(layout)
@@ -129,6 +141,12 @@ struct StackingResizeCommand: Command {
 /// mouse-driven helpers already on `StackingResize`; factored out for unit
 /// testing.
 extension StackingResize {
+    /// One key press's step, a fraction of the axis, from the config's
+    /// `resize-step` percent: clamped to 1…50 so a bad value still resizes.
+    static func keyStep(_ percent: Int) -> CGFloat {
+        CGFloat(min(50, max(1, percent))) / 100
+    }
+
     /// Discrete ladder of fractions the resize snaps to. Symmetric
     /// around 1/2. The base rungs are 1/N and (N-1)/N for N=2..16, and
     /// midpoints between every adjacent pair are inserted so a single
@@ -264,9 +282,16 @@ extension StackingResize {
         }
     }
 
-    /// Resize `slot` within `lane`. Same ladder semantics as `resizeLane`.
+    /// Resize `slot` within `lane`: by `step` (a fraction of the column)
+    /// when given, else along the ladder as `resizeLane` does.
     /// Slot-axis equivalent of `resizeLane`'s floor + cap clamps.
-    static func resizeSlot(layout: StackingLayout, lane: Int, slot: Int, signum: Int) {
+    static func resizeSlot(
+        layout: StackingLayout,
+        lane: Int,
+        slot: Int,
+        signum: Int,
+        step: CGFloat? = nil,
+    ) {
         guard 0 <= lane, lane < layout.shape.lanes else { return }
         let slots = layout.slotCount(in: lane)
         guard slots >= 2, slot >= 0, slot < slots else { return }
@@ -277,7 +302,7 @@ extension StackingResize {
         let w = weights[slot]
         guard w > 0 else { return }
         let f = w / total
-        let target = stepLadder(from: f, signum: signum)
+        let target = step.map { f + CGFloat(signum) * $0 } ?? stepLadder(from: f, signum: signum)
         guard target != f else { return }
         let minPer = total / 16
         let maxAllowed = total - CGFloat(slots - 1) * minPer

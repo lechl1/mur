@@ -151,6 +151,11 @@ tree like i3/sway. This is a core design invariant: keep it that way.
     both axes. It goes below the row at its old row index, or after the last
     row; the column keeps its width. Otherwise it gets its own column after
     the others (a row below them in portrait).
+- **One key press resizes by `resize-step` percent** of the screen axis
+  (default 5, clamped 1…50; `StackingResize.keyStep`): `stacking-resize`
+  and `stacking-resize-lane` move a column's width and a row's height by it.
+  The fraction ladder is left only for `resizeLane` and for callers that
+  pass no step (`stacking-move`'s make-room shrink).
   - **Into another column of the same workspace** (a lone window's
     `stacking-move` merge, a drag into another column) the window's row
     keeps its old height, **at most an equal share** (`keepSlotShare`), so
@@ -528,14 +533,26 @@ the user is.
 **A window closed on a workspace the user isn't on comes back there**
 (`ClosedElsewhere.swift`). The user closes windows where they are, so a
 tiled window that goes away on another workspace was closed by something
-else: an app restarting, an update, a script. mur remembers its title and
-workspace; a window with the same title (normalised), of any app, since an
-update may change the bundle id, opening on the focused workspace within
-`ClosedElsewhere.span` (10 min) registers straight on that workspace. Each
-close brings back one window. A closed window can't be asked its title, so
-mur keeps the last one it read (`lastKnownWindowTitles`, at registration
-and every state save). A window whose title is still empty when it
-registers isn't matched.
+else: an app restarting, an update, a script. mur remembers its app (bundle
+id, app name, binary name), pid, title, workspace, column, row and the
+windows around it. A window that opens on the focused workspace within
+`ClosedElsewhere.span` (10 min) goes back, at registration, if a close
+matches:
+- the app matches by bundle id or, when the id changed, by app name or
+  binary name; the title by `matchingTitle` (accents folded, only letters,
+  numbers and single spaces, trimmed);
+- app and title beat either alone. The app alone (the title differs or
+  isn't set yet) counts only once the closed window's process is gone: a
+  new window of an app still running is the user's;
+- one candidate is taken as is; among several, the best match, then the
+  most recent close. Each close brings back one window.
+It takes its old spot (`placeReturningWindow`): beside the windows that
+were around it, else at its column and row by index. A closed window
+can't be asked its title, so mur keeps the last one it read
+(`lastKnownWindowTitles`, at registration and every state save).
+The records are kept in `~/.config/mur/closed-elsewhere.json`, written on
+every close and every return, so a mur restarted in between still knows
+them; records older than the span are dropped on load.
 
 **A window that raises its app's count is new, and stays where it opened**
 (`AppInstanceCounts.swift`). Restore mode and a relaunched app both steer

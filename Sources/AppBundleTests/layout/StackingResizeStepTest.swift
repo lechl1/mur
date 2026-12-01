@@ -171,4 +171,33 @@ struct StackingResizeStepTest {
         #expect(now[1] > 606 + 1)
         #expect(abs(now[1] / now[2] - start[1] / start[2]) < 1e-6)
     }
+
+    // MARK: resize-step
+
+    @Test func keyStepIsAPercentClampedToOneToFifty() {
+        #expect(abs(StackingResize.keyStep(5) - 0.05) < 1e-9)
+        #expect(abs(StackingResize.keyStep(0) - 0.01) < 1e-9)
+        #expect(abs(StackingResize.keyStep(80) - 0.5) < 1e-9)
+    }
+
+    @Test func aColumnMovesByTheConfiguredStep() {
+        let layout = StackingLayout(shape: .landscapeDefault)
+        layout.place(1, at: .soleSlot(lane: 0))
+        layout.place(2, at: .soleSlot(lane: 1))
+        layout.setLaneAbsoluteWidth(0.5, lane: 0)
+        layout.setLaneAbsoluteWidth(0.5, lane: 1)
+        StackingResize.resizeLaneWidth(layout: layout, lane: 0, signum: -1, step: StackingResize.keyStep(5))
+        #expect(abs(layout.laneWeight(lane: 0) - 0.45) < 1e-6)
+        #expect(abs(layout.laneWeight(lane: 1) - 0.55) < 1e-6)
+    }
+
+    @Test func aRowMovesByTheConfiguredStep() {
+        let layout = StackingLayout(shape: .landscapeDefault)
+        layout.place(1, at: .single(lane: 0, slot: 0))
+        layout.place(2, at: .single(lane: 0, slot: 1))
+        StackingResize.resizeSlot(layout: layout, lane: 0, slot: 0, signum: +1, step: StackingResize.keyStep(5))
+        let w0 = layout.slotWeight(lane: 0, slot: 0)
+        let w1 = layout.slotWeight(lane: 0, slot: 1)
+        #expect(abs(w0 / (w0 + w1) - 0.55) < 1e-6)
+    }
 }

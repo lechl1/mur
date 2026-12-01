@@ -103,6 +103,11 @@ struct Config: ConvenienceCopyable {
     /// (`StackingLayout.minimumWindowWidth`). 0 turns it off.
     var minimumWindowWidth: Int = 380
 
+    /// mur — how far one key press of `stacking-resize` /
+    /// `stacking-resize-lane` moves a column's width or a row's height, in
+    /// percent of the screen axis (`StackingResize.keyStep`, clamped to 1…50).
+    var resizeStep: Int = 5
+
     /// mur — when true (the mur default), on startup mur RELAUNCHES terminal
     /// sessions (Ghostty) whose window is no longer open, in their saved
     /// working directory, resuming `claude` for sessions that were running

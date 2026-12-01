@@ -37,6 +37,10 @@ move-to-workspace-size-tolerance = 25
 # screen evenly when it can't give each this much. 0 turns it off
 minimum-window-width = 380
 
+# mur: how far one key press of stacking-resize / stacking-resize-lane moves
+# a column's width or a row's height, in percent of the screen (1-50)
+resize-step = 5
+
 # See: https://nikitabobko.github.io/AeroSpace/guide#layouts
 # The 'accordion-padding' specifies the size of accordion padding
 # You can set 0 to disable the padding feature

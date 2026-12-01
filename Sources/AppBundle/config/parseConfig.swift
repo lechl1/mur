@@ -133,6 +133,8 @@ private let configParser: [String: any ParserProtocol<Config>] = [
     "move-to-workspace-size-tolerance": Parser(\.moveToWorkspaceSizeTolerance, parseInt),
     "minimum-window-width": Parser(\.minimumWindowWidth, parseInt),
 
+    "resize-step": Parser(\.resizeStep, parseInt),
+
     // Deprecated
     "non-empty-workspaces-root-containers-layout-on-startup": Parser(\._nonEmptyWorkspacesRootContainersLayoutOnStartup, parseStartupRootContainerLayout),
     "indent-for-nested-containers-with-the-same-orientation": Parser(\._indentForNestedContainersWithTheSameOrientation, parseIndentForNestedContainersWithTheSameOrientation),

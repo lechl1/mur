@@ -339,7 +339,7 @@ final class StackingLayout {
     /// AROUND it rather than as indices: the indices are compacted away the
     /// moment its cell is freed, while its neighbours stay put. Nearest
     /// first in every list.
-    struct ParkedCell {
+    struct ParkedCell: Codable {
         let above: [WindowId]
         let below: [WindowId]
         let left: [[WindowId]]
@@ -359,10 +359,17 @@ final class StackingLayout {
     /// stacked under whichever column had focus — windows moving around
     /// every time an app was hidden and shown again.
     func park(_ windowId: WindowId) {
-        guard let span = placements[windowId] else { return }
+        guard let cell = cell(of: windowId) else { return }
+        parked[windowId] = cell
+        remove(windowId)
+    }
+
+    /// Where `windowId` is, by the windows around it: what `park` records.
+    func cell(of windowId: WindowId) -> ParkedCell? {
+        guard let span = placements[windowId] else { return nil }
         let mates = windows(in: span.lane0).filter { $0 != windowId }
         let used = usedLanes
-        parked[windowId] = ParkedCell(
+        return ParkedCell(
             above: mates.filter { (placements[$0]?.slot0 ?? 0) < span.slot0 }.reversed(),
             below: mates.filter { (placements[$0]?.slot0 ?? 0) > span.slot0 },
             left: used.filter { $0 < span.lane0 }.reversed().map { windows(in: $0) },
@@ -370,7 +377,33 @@ final class StackingLayout {
             laneWeight: laneWeight(lane: span.lane0),
             stripTotal: used.reduce(0.0) { $0 + laneWeight(lane: $1) },
         )
-        remove(windowId)
+    }
+
+    /// Place `windowId` at a column and row by index, for when none of the
+    /// windows that were around it is left (`placeBeside` failed). A window
+    /// that had column mates joins the `column`th column as its `row`th
+    /// row; one alone in its column gets a column of its own at `column`,
+    /// at `laneWeight` (an equal share when the others fill the screen).
+    /// Indices past the end land last.
+    func placeAt(_ windowId: WindowId, column: Int, row: Int, ownColumn: Bool, laneWeight width: CGFloat) {
+        guard placements[windowId] == nil else { return }
+        let used = usedLanes
+        let at: Int? = used.indices.contains(column) ? used[column] : nil
+        if !ownColumn, let lane = at {
+            place(windowId, at: .single(lane: lane, slot: min(max(0, row), slotCount(in: lane))))
+            return
+        }
+        let existing = used.map { laneWeight(lane: $0) }
+        let lane: Int
+        if let at {
+            insertLane(at: at)
+            lane = at
+        } else {
+            let next = (used.last ?? -1) + 1
+            lane = next < shape.lanes ? next : appendLane()
+        }
+        place(windowId, at: .soleSlot(lane: lane))
+        setLaneAbsoluteWidth(Self.widthForNewColumn(natural: width, existing: existing), lane: lane)
     }
 
     func forgetParked(_ windowId: WindowId) {

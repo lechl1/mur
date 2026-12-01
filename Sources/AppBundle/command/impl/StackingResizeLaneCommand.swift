@@ -60,6 +60,7 @@ struct StackingResizeLaneCommand: Command {
             layout: layout,
             lane: current.lane0,
             signum: args.delta.val.signum,
+            step: StackingResize.keyStep(config.resizeStep),
             axis: laneAxis(of: workspace),
         )
         preferredSizeStore.learn(layout) // the sizes the user wants for this shape

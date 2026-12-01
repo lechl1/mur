@@ -181,6 +181,10 @@ private func mountInStackingLayout(_ window: Window, in workspace: Workspace) ->
     forgetParkedCell(window.windowId)
     if unparked { return "back to where it was" }
 
+    // mur — a window like one that closed here while the user was elsewhere
+    // (an app restarting) takes that window's spot (`ClosedElsewhere`).
+    if placeReturningWindow(window.windowId, in: workspace) { return "back to where a window like it closed" }
+
     // mur — recognized terminals open in their OWN column at a fixed
     // width fraction (1/3, or 1/5 on ultrawide), independent of the
     // generic placement heuristic and window memory. Applied fresh on

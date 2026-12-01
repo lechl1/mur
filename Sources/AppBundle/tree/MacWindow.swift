@@ -45,15 +45,17 @@ final class MacWindow: Window {
             workspace = focus.workspace
             why = "focused"
         }
-        // mur — a window with the title of one that closed on another
-        // workspace while the user was elsewhere: an app restarting, not
-        // the user opening something (`ClosedElsewhere`).
+        // mur — a window like one that closed on another workspace while the
+        // user was elsewhere: an app restarting, not the user opening
+        // something. Back to that workspace, and later to its spot
+        // (`ClosedElsewhere`, `placeReturningWindow`).
         let title = isStartup ? nil : try? await macApp.getAxTitle(windowId)
-        if !isStartup, workspace == focus.workspace, let title,
-           let name = closedElsewhere.take(title: title), name != workspace.name
+        if !isStartup, workspace == focus.workspace,
+           let spot = closedElsewhere.take(app: ClosedElsewhere.AppIdentity(macApp), title: title, isRunning: isProcessRunning)
         {
-            workspace = Workspace.get(byName: name)
-            why = "a window titled \"\(title)\" closed there while you were elsewhere"
+            returningWindowSpots[windowId] = spot
+            workspace = Workspace.get(byName: spot.workspace)
+            why = "a window like it (\"\(title ?? "")\") closed there while you were elsewhere"
         }
         // mur — where a new window went and why, for the "it opened on the
         // wrong workspace" reports: asking mur afterwards can't tell.
@@ -133,12 +135,10 @@ final class MacWindow: Window {
         focusStack.remove(windowId) // mur — see FocusStack
         // mur — a tiled window closing on a workspace the user isn't on was
         // closed by something else: remember it (`ClosedElsewhere`).
-        if let closedOn = nodeWorkspace, closedOn != focus.workspace,
-           Workspace.all.contains(where: { $0.stackingLayout.placements[windowId] != nil }),
-           let title = lastKnownWindowTitles[windowId]
-        {
-            closedElsewhere.noteClosed(title: title, workspace: closedOn.name)
+        if let closedOn = nodeWorkspace, closedOn != focus.workspace {
+            noteClosedElsewhere(self, workspace: closedOn)
         }
+        returningWindowSpots.removeValue(forKey: windowId)
         lastKnownWindowTitles.removeValue(forKey: windowId)
         if let appId = macApp.rawAppBundleId { appInstanceCounts.closed(appId) }
         newInstanceWindowIds.remove(windowId)
