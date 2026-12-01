@@ -75,14 +75,12 @@ enum StackingResize {
 
         let orientation = sample.layout.shape.orientation
 
-        // Pull out per-axis touched flags + raw deltas. Convention:
+        // Pull out per-axis touched flags and extents. Convention:
         //   *Low  = "low end" edge → top in landscape Y / left in portrait X.
         //   *High = "high end" edge → bottom or right.
-        //   delta > 0 → window grew on that edge (edge moved outward).
         let slotLow: Bool, slotHigh: Bool
         let laneLow: Bool, laneHigh: Bool
         let slotAxisExtent: CGFloat, laneAxisExtent: CGFloat
-        let slotLowDelta: CGFloat, slotHighDelta: CGFloat
         switch orientation {
             case .landscape:
                 slotLow  = edges.contains(.top)
@@ -91,8 +89,6 @@ enum StackingResize {
                 laneHigh = edges.contains(.right)
                 slotAxisExtent = sample.available.height
                 laneAxisExtent = sample.available.width
-                slotLowDelta  = sample.lastAppliedRect.minY - sample.currentRect.minY
-                slotHighDelta = sample.currentRect.maxY - sample.lastAppliedRect.maxY
             case .portrait:
                 slotLow  = edges.contains(.left)
                 slotHigh = edges.contains(.right)
@@ -100,14 +96,16 @@ enum StackingResize {
                 laneHigh = edges.contains(.bottom)
                 slotAxisExtent = sample.available.width
                 laneAxisExtent = sample.available.height
-                slotLowDelta  = sample.lastAppliedRect.minX - sample.currentRect.minX
-                slotHighDelta = sample.currentRect.maxX - sample.lastAppliedRect.maxX
         }
 
-        // -- slot-axis transfer (within current lane) ---------------
-        // For multi-lane spans, slot weights are read/written on `lane0`
-        // (canonical). resolveRect uses lane0's slot weights too, so the
-        // visual feedback stays consistent.
+        // -- slot-axis resize: the other rows give or take -----------
+        // As for columns, and as the keyboard does (`resizeSlot`): the
+        // dragged rows' new height comes from their new rendered extent,
+        // and every other row of the column gives or takes the difference
+        // in proportion (`setSlotFraction`) — not only the neighbour at
+        // the dragged edge. For multi-lane spans, slot weights are
+        // read/written on `lane0` (canonical); resolveRect uses lane0's
+        // slot weights too, so the visual feedback stays consistent.
         var resultSlotLane: Int? = nil
         var resultSlotWeights: [CGFloat]? = nil
         if slotLow || slotHigh {
@@ -119,14 +117,9 @@ enum StackingResize {
                 let total = weights.reduce(0, +)
                 let usable = slotAxisExtent - max(0, CGFloat(slots - 1)) * sample.innerGap
                 if total > 0 && usable > 0 {
-                    if slotLow, span.slot0 > 0 {
-                        let d = (slotLowDelta / usable) * total
-                        transfer(&weights, from: span.slot0 - 1, to: span.slot0, delta: d)
-                    }
-                    if slotHigh, span.slot1 < slots - 1 {
-                        let d = (slotHighDelta / usable) * total
-                        transfer(&weights, from: span.slot1 + 1, to: span.slot1, delta: d)
-                    }
+                    let newExtent = orientation == .landscape
+                        ? sample.currentRect.height : sample.currentRect.width
+                    setSlotFraction(&weights, slots: span.slot0 ... span.slot1, fraction: newExtent / usable)
                     resultSlotLane = lane
                     resultSlotWeights = weights
                 }
@@ -293,17 +286,24 @@ enum StackingResize {
         }
     }
 
-    /// Move `delta` weight from index `from` to index `to`. Floors at
-    /// `minWeight` so a slot can't disappear.
-    private static func transfer(_ weights: inout [CGFloat], from: Int, to: Int, delta: CGFloat) {
-        let minWeight: CGFloat = 0.05
-        guard from >= 0, from < weights.count, to >= 0, to < weights.count else { return }
-        // Clamp to the available slack on both sides.
-        let positiveCap = weights[from] - minWeight     // most we can take from `from`
-        let negativeCap = -(weights[to] - minWeight)    // most we can give back (delta < 0)
-        let clamped = max(negativeCap, min(positiveCap, delta))
-        weights[from] -= clamped
-        weights[to]   += clamped
+    /// Give `slots` (one window, possibly spanning several rows) the
+    /// fraction `fraction` of its column. The other rows give or take the
+    /// difference in proportion to their heights, and every row keeps at
+    /// least 1/16 of the column. The keyboard (`resizeSlot`) and the
+    /// mouse (`snap`) both resize rows through this, so they share out
+    /// the same way.
+    static func setSlotFraction(_ weights: inout [CGFloat], slots: ClosedRange<Int>, fraction: CGFloat) {
+        guard slots.lowerBound >= 0, slots.upperBound < weights.count else { return }
+        let total = weights.reduce(0, +)
+        let others = weights.indices.filter { !slots.contains($0) }
+        let spanNow = slots.reduce(CGFloat(0)) { $0 + weights[$1] }
+        let othersNow = total - spanNow
+        guard total > 0, !others.isEmpty, spanNow > 0, othersNow > 0 else { return }
+        let minPer = total / 16
+        let newSpan = min(total - CGFloat(others.count) * minPer, max(CGFloat(slots.count) * minPer, fraction * total))
+        for s in slots { weights[s] *= newSpan / spanNow }
+        for s in others { weights[s] *= (total - newSpan) / othersNow }
+        repairFloor(weights: &weights, used: others, minPer: minPer)
     }
 }
 

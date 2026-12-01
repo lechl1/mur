@@ -283,8 +283,8 @@ extension StackingResize {
     }
 
     /// Resize `slot` within `lane`: by `step` (a fraction of the column)
-    /// when given, else along the ladder as `resizeLane` does.
-    /// Slot-axis equivalent of `resizeLane`'s floor + cap clamps.
+    /// when given, else along the ladder as `resizeLane` does. The other
+    /// rows share out the change as a mouse drag does (`setSlotFraction`).
     static func resizeSlot(
         layout: StackingLayout,
         lane: Int,
@@ -304,18 +304,7 @@ extension StackingResize {
         let f = w / total
         let target = step.map { f + CGFloat(signum) * $0 } ?? stepLadder(from: f, signum: signum)
         guard target != f else { return }
-        let minPer = total / 16
-        let maxAllowed = total - CGFloat(slots - 1) * minPer
-        let newW = min(maxAllowed, max(minPer, target * total))
-        let delta = newW - w
-        guard abs(delta) > 1e-6 else { return }
-        let sumOthers = total - w
-        guard sumOthers > 0 else { return }
-        weights[slot] = newW
-        for s in 0 ..< slots where s != slot {
-            weights[s] -= delta * (weights[s] / sumOthers)
-        }
-        repairFloor(weights: &weights, used: Array(0 ..< slots), minPer: minPer)
+        setSlotFraction(&weights, slots: slot ... slot, fraction: target)
         if weights.contains(where: { $0 <= 0 }) { return }
         layout.setSlotWeights(lane: lane, weights: weights)
     }

@@ -112,6 +112,51 @@ struct StackingResizeTest {
 
     // MARK: lane-axis drag distributes across ALL lanes on the other side
 
+    @Test func landscapeRowDragShrinksEveryOtherRowInProportion() {
+        // Three rows of 200 px (1/3 each). Drag the bottom edge of the top
+        // row to 300 px: it becomes 1/2, and the two others share the 1/6
+        // it took in proportion (1/4 each) — as the keyboard does, not
+        // only the neighbour below.
+        let layout = StackingLayout(shape: .landscapeDefault)
+        layout.place(1, at: .single(lane: 0, slot: 0))
+        layout.place(2, at: .single(lane: 0, slot: 1))
+        layout.place(3, at: .single(lane: 0, slot: 2))
+        let last = Rect(topLeftX: 0, topLeftY: 0, width: 900, height: 200)
+        let cur  = Rect(topLeftX: 0, topLeftY: 0, width: 900, height: 300)
+        let result = StackingResize.snap(.init(
+            layout: layout, windowId: 1,
+            lastAppliedRect: last, currentRect: cur,
+            available: landscapeAvail, innerGap: 0,
+        ))
+        let w = result?.slotWeights ?? []
+        let total = w.reduce(0, +)
+        #expect(w.count == 3)
+        #expect(abs(w[0] / total - 0.5) < 0.01)
+        #expect(abs(w[1] / total - 0.25) < 0.01)
+        #expect(abs(w[2] / total - 0.25) < 0.01)
+    }
+
+    @Test func mouseAndKeyboardShareOutRowsAlike() {
+        // The same new height for the middle of three rows, once by the
+        // mouse and once by the shared helper the keyboard uses: the same
+        // weights.
+        let layout = StackingLayout(shape: .landscapeDefault)
+        layout.place(1, at: .single(lane: 0, slot: 0))
+        layout.place(2, at: .single(lane: 0, slot: 1))
+        layout.place(3, at: .single(lane: 0, slot: 2))
+        let last = Rect(topLeftX: 0, topLeftY: 200, width: 900, height: 200)
+        let cur  = Rect(topLeftX: 0, topLeftY: 200, width: 900, height: 260)
+        let mouse = StackingResize.snap(.init(
+            layout: layout, windowId: 2,
+            lastAppliedRect: last, currentRect: cur,
+            available: landscapeAvail, innerGap: 0,
+        ))?.slotWeights ?? []
+        var keyboard: [CGFloat] = [1, 1, 1]
+        StackingResize.setSlotFraction(&keyboard, slots: 1 ... 1, fraction: 260.0 / 600.0)
+        #expect(mouse.count == 3)
+        for (m, k) in zip(mouse, keyboard) { #expect(abs(m - k) < 1e-6) }
+    }
+
     @Test func landscapeRightDragThreeUsedLanesShrinksTheOthersInProportion() {
         // 3 used lanes, each rendered 300 px wide (0.333 fraction). Drag
         // lane 0 to 450 px: it becomes 450/900 = 0.5, and the two others
