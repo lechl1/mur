@@ -528,14 +528,23 @@ the user is.
 **A window closed on a workspace the user isn't on comes back there**
 (`ClosedElsewhere.swift`). The user closes windows where they are, so a
 tiled window that goes away on another workspace was closed by something
-else: an app restarting, an update, a script. mur remembers its title and
-workspace; a window with the same title (normalised), of any app, since an
-update may change the bundle id, opening on the focused workspace within
-`ClosedElsewhere.span` (10 min) registers straight on that workspace. Each
-close brings back one window. A closed window can't be asked its title, so
-mur keeps the last one it read (`lastKnownWindowTitles`, at registration
-and every state save). A window whose title is still empty when it
-registers isn't matched.
+else: an app restarting, an update, a script. mur remembers its app (bundle
+id, app name, binary name), pid, title, workspace, column, row and the
+windows around it. A window that opens on the focused workspace within
+`ClosedElsewhere.span` (10 min) goes back, at registration, if a close
+matches:
+- the app matches by bundle id or, when the id changed, by app name or
+  binary name; the title by `matchingTitle` (accents folded, only letters,
+  numbers and single spaces, trimmed);
+- app and title beat either alone. The app alone (the title differs or
+  isn't set yet) counts only once the closed window's process is gone: a
+  new window of an app still running is the user's;
+- one candidate is taken as is; among several, the best match, then the
+  most recent close. Each close brings back one window.
+It takes its old spot (`placeReturningWindow`): beside the windows that
+were around it, else at its column and row by index. A closed window
+can't be asked its title, so mur keeps the last one it read
+(`lastKnownWindowTitles`, at registration and every state save).
 
 **A window that raises its app's count is new, and stays where it opened**
 (`AppInstanceCounts.swift`). Restore mode and a relaunched app both steer
