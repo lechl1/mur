@@ -780,6 +780,7 @@ func persistWindowStateNow() async {
         for (windowId, span) in layout.placements {
             guard let window = Window.get(byId: windowId) else { continue }
             let title = (try? await window.title) ?? ""
+            if !title.isEmpty, Window.get(byId: windowId) != nil { lastKnownWindowTitles[windowId] = title }
             windowMemory.remember(
                 appId: window.app.rawAppBundleId ?? "", title: title,
                 workspace: workspace.name, shape: layout.shape, span: span,

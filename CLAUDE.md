@@ -525,6 +525,18 @@ the app's ghosts if they're all on one workspace. Only then is a window
 steered outside restore mode. An app that quit long ago still opens where
 the user is.
 
+**A window closed on a workspace the user isn't on comes back there**
+(`ClosedElsewhere.swift`). The user closes windows where they are, so a
+tiled window that goes away on another workspace was closed by something
+else: an app restarting, an update, a script. mur remembers its title and
+workspace; a window with the same title (normalised), of any app, since an
+update may change the bundle id, opening on the focused workspace within
+`ClosedElsewhere.span` (10 min) registers straight on that workspace. Each
+close brings back one window. A closed window can't be asked its title, so
+mur keeps the last one it read (`lastKnownWindowTitles`, at registration
+and every state save). A window whose title is still empty when it
+registers isn't matched.
+
 **A window that raises its app's count is new, and stays where it opened**
 (`AppInstanceCounts.swift`). Restore mode and a relaunched app both steer
 windows mur is waiting for — and a ⌘N Ghostty window in a saved repo

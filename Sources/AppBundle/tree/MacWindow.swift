@@ -24,8 +24,8 @@ final class MacWindow: Window {
     static func getOrRegister(windowId: UInt32, macApp: MacApp) async throws -> MacWindow {
         if let existing = allWindowsMap[windowId] { return existing }
         let rect = try await macApp.getAxRect(windowId)
-        let workspace: Workspace
-        let why: String
+        var workspace: Workspace
+        var why: String
         // mur — one more window than its app ever had is a new one: it stays
         // where it opens (`AppInstanceCounts`).
         let isNewInstance = opensNewInstance(appId: macApp.rawAppBundleId)
@@ -45,6 +45,16 @@ final class MacWindow: Window {
             workspace = focus.workspace
             why = "focused"
         }
+        // mur — a window with the title of one that closed on another
+        // workspace while the user was elsewhere: an app restarting, not
+        // the user opening something (`ClosedElsewhere`).
+        let title = isStartup ? nil : try? await macApp.getAxTitle(windowId)
+        if !isStartup, workspace == focus.workspace, let title,
+           let name = closedElsewhere.take(title: title), name != workspace.name
+        {
+            workspace = Workspace.get(byName: name)
+            why = "a window titled \"\(title)\" closed there while you were elsewhere"
+        }
         // mur — where a new window went and why, for the "it opened on the
         // wrong workspace" reports: asking mur afterwards can't tell.
         if !isStartup {
@@ -57,6 +67,7 @@ final class MacWindow: Window {
         if let existing = allWindowsMap[windowId] { return existing }
         let window = MacWindow(windowId, macApp, lastFloatingSize: rect?.size, parent: data.parent, adaptiveWeight: data.adaptiveWeight, index: data.index)
         allWindowsMap[windowId] = window
+        if let title { lastKnownWindowTitles[windowId] = title }
         registrationSerial &+= 1
         window.registeredSerial = registrationSerial
         if let appId = macApp.rawAppBundleId { appInstanceCounts.opened(appId) }
@@ -120,6 +131,15 @@ final class MacWindow: Window {
             return
         }
         focusStack.remove(windowId) // mur — see FocusStack
+        // mur — a tiled window closing on a workspace the user isn't on was
+        // closed by something else: remember it (`ClosedElsewhere`).
+        if let closedOn = nodeWorkspace, closedOn != focus.workspace,
+           Workspace.all.contains(where: { $0.stackingLayout.placements[windowId] != nil }),
+           let title = lastKnownWindowTitles[windowId]
+        {
+            closedElsewhere.noteClosed(title: title, workspace: closedOn.name)
+        }
+        lastKnownWindowTitles.removeValue(forKey: windowId)
         if let appId = macApp.rawAppBundleId { appInstanceCounts.closed(appId) }
         newInstanceWindowIds.remove(windowId)
         // mur — drop the dead window from any workspace's stackingLayout
