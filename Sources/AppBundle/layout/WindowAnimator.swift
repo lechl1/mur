@@ -59,8 +59,9 @@ final class WindowAnimator {
     /// window is placed at once.
     static var enabled: Bool { config.enableWindowAnimations }
 
-    /// Critically-damped spring, mass 1: settles in roughly 130 ms.
-    private static let stiffness: CGFloat = 1800
+    /// Critically-damped spring, mass 1: settles in roughly 65 ms. Time
+    /// scales with 1/√stiffness: 1800 (130 ms) was twice as slow.
+    private static let stiffness: CGFloat = 7200
     /// Settle tolerance in px — below this on every component a mover is
     /// treated as already at its target.
     private static let settleEps: CGFloat = 0.75

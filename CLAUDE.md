@@ -262,7 +262,7 @@ tree like i3/sway. This is a core design invariant: keep it that way.
 
 - **Spring animations.** Windows glide to their target rects via
   `WindowAnimator` rather than an instant `setAxFrame`: one critically
-  damped spring per window (stiffness 1800, `RectSpring`, closed form),
+  damped spring per window (stiffness 7200, settling in about 65ms; `RectSpring`, closed form),
   driven at up to 60 fps, with the driven windows listed in `animatingIds`
   so the AX move/resize observers ignore our own frames. Windows that start
   together from rest stay in lockstep. **The windows of an animation
