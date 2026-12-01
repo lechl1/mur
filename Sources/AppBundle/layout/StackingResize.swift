@@ -151,7 +151,8 @@ enum StackingResize {
                     .map { sample.layout.laneWeight(lane: $0) }
                 let newExtent = orientation == .landscape
                     ? sample.currentRect.width : sample.currentRect.height
-                setLaneWidth(&weights, used: used, lanes: span.lane0 ... span.lane1, width: newExtent / usable)
+                let screen = onScreen(sample.layout, used: used, laneAxisFull: laneAxisExtent, innerGap: sample.innerGap)
+                setLaneWidth(&weights, used: used, lanes: span.lane0 ... span.lane1, width: newExtent / usable, screen: screen)
                 resultLaneWeights = weights
             }
         }
@@ -167,20 +168,54 @@ enum StackingResize {
     /// The narrowest a column gets from a resize, as a fraction of the lane axis.
     static let minLaneWidth: CGFloat = 0.05
 
+    /// The used columns as they are on screen, as fractions of the lane
+    /// axis without gaps: their rendered widths (`laneExtents`, which widens
+    /// a column to its window's minimum) and those minimums.
+    struct OnScreen {
+        let widths: [CGFloat]
+        let minimums: [CGFloat]
+    }
+
+    static func onScreen(_ layout: StackingLayout, used: [Int], laneAxisFull: CGFloat, innerGap: CGFloat) -> OnScreen? {
+        let usable = laneAxisFull - max(0, CGFloat(used.count - 1)) * innerGap
+        guard usable > 0 else { return nil }
+        let extents = layout.laneExtents(used: used, laneAxisFull: laneAxisFull, innerGap: innerGap).extents
+        return OnScreen(
+            widths: extents.map { $0 / usable },
+            minimums: layout.laneMinimums(used: used).map { $0 / usable },
+        )
+    }
+
     /// Give `lanes` (one column, possibly spanning several lanes) the
     /// rendered `width`, a fraction of the lane axis. Used lanes are first
-    /// snapshotted at their rendered fractions (`w / renderedTotal`), so
-    /// nothing jumps. The other used columns then take what is left of the
-    /// whole axis, in proportion to their widths: shrinking one grows the
-    /// others, growing one shrinks them, and the strip fills the screen
-    /// edge to edge — a centred strip narrower than the screen fills it on
-    /// the first resize. Every column is floored at `minLaneWidth`. With no
+    /// snapshotted at their widths on `screen` (else `w / renderedTotal`),
+    /// so nothing jumps: a column held wider than its weight by its
+    /// window's minimum starts from the width it shows. The other used
+    /// columns then take what is left of the whole axis, in proportion to
+    /// their widths: shrinking one grows the others, growing one shrinks
+    /// them, and the strip fills the screen edge to edge — a centred strip
+    /// narrower than the screen fills it on the first resize. Every column
+    /// is floored at `minLaneWidth` and at its minimum on `screen`: a column
+    /// at its minimum stays there and the others give the rest. Its stored
+    /// weight used to shrink below the minimum it kept rendering at, so the
+    /// others gave the room, and growing it back only raised a weight that
+    /// still sat below the minimum: the column never widened again. With no
     /// other column (a lone one), the width is taken outright, capped at
     /// the full axis.
-    static func setLaneWidth(_ weights: inout [CGFloat], used: [Int], lanes: ClosedRange<Int>, width: CGFloat) {
+    static func setLaneWidth(
+        _ weights: inout [CGFloat],
+        used: [Int],
+        lanes: ClosedRange<Int>,
+        width: CGFloat,
+        screen: OnScreen? = nil,
+    ) {
         let usedTotal = used.reduce(0.0) { $0 + weights[$1] }
         let denom = StackingLayout.renderedTotal(usedTotal)
-        for l in used { weights[l] = weights[l] / denom }
+        var floors: [Int: CGFloat] = [:]
+        for (i, l) in used.enumerated() {
+            weights[l] = screen?.widths[i] ?? weights[l] / denom
+            floors[l] = max(minLaneWidth, screen?.minimums[i] ?? 0)
+        }
         let span = lanes.filter { used.contains($0) }
         let others = used.filter { !lanes.contains($0) }
         guard !span.isEmpty else { return }
@@ -191,13 +226,29 @@ enum StackingResize {
             return
         }
         let total: CGFloat = 1
-        let othersTotal = others.reduce(0.0) { $0 + weights[$1] }
-        let floor = minLaneWidth * CGFloat(others.count)
-        let newSpan = max(minLaneWidth * count, min(total - floor, width))
-        let scale = othersTotal > 0 ? (total - newSpan) / othersTotal : 0
-        for l in others { weights[l] *= scale }
+        let spanFloor = span.reduce(CGFloat(0)) { $0 + floors[$1, default: minLaneWidth] }
+        let othersFloor = others.reduce(CGFloat(0)) { $0 + floors[$1, default: minLaneWidth] }
+        let newSpan = max(spanFloor, min(total - othersFloor, width))
         for l in span { weights[l] = newSpan / count }
-        repairFloor(weights: &weights, used: used, minPer: minLaneWidth)
+        shareInProportion(&weights, lanes: others, room: total - newSpan, floors: floors)
+    }
+
+    /// Scale `lanes` in proportion to fill `room`, pinning each one that
+    /// would fall below its floor at the floor and sharing what is left
+    /// among the rest, until nothing new is pinned.
+    private static func shareInProportion(_ weights: inout [CGFloat], lanes: [Int], room: CGFloat, floors: [Int: CGFloat]) {
+        let base = Dictionary(uniqueKeysWithValues: lanes.map { ($0, weights[$0]) })
+        var pinned = Set<Int>()
+        while true {
+            let pinnedTotal = pinned.reduce(CGFloat(0)) { $0 + floors[$1, default: minLaneWidth] }
+            let free = lanes.filter { !pinned.contains($0) }
+            let freeTotal = free.reduce(CGFloat(0)) { $0 + base[$1, default: 0] }
+            let k = freeTotal > 0 ? max(0, room - pinnedTotal) / freeTotal : 0
+            let newlyPinned = free.filter { base[$0, default: 0] * k < floors[$0, default: minLaneWidth] }
+            for l in lanes { weights[l] = pinned.contains(l) ? floors[l, default: minLaneWidth] : base[l, default: 0] * k }
+            if newlyPinned.isEmpty { return }
+            pinned.formUnion(newlyPinned)
+        }
     }
 
     /// Move `delta` weight from index `from` to index `to`. Floors at

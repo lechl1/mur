@@ -59,7 +59,13 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   mouse drag `snap` and the keys `resizeLaneWidth`): the others take what is
   left of the whole axis, so a centred strip narrower than the screen (two
   default 0.4 columns) fills it on the first resize. Every column keeps at
-  least `minLaneWidth`. Only a lone column, with no one to trade with, changes
+  least `minLaneWidth`, and a column whose window has a minimum width
+  (`minimumSizes`) at that minimum: the resize starts from the widths on
+  screen (`StackingResize.onScreen`), so a column pinned at its minimum
+  over a smaller stored weight stays put while the others give, and grows
+  back in proportion when they take. Its weight used to shrink below the
+  minimum it kept rendering at, and shrinking the neighbour then only
+  raised that stale weight: the column never widened again. Only a lone column, with no one to trade with, changes
   its own width and is re-centred. Rows already worked this way. Two earlier
   rules were wrong: "resize-towards-center", where the neighbours kept their
   widths and the strip re-centred, left a shrunk column's room empty; and

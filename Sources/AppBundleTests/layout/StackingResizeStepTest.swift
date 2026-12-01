@@ -1,3 +1,4 @@
+import CoreGraphics
 @testable import AppBundle
 import Common
 import Testing
@@ -138,5 +139,32 @@ struct StackingResizeStepTest {
         let before = layout.laneWeight(lane: 0)
         StackingResize.resizeLaneWidth(layout: layout, lane: 0, signum: +1)
         #expect(abs(layout.laneWeight(lane: 0) - (before + 0.1)) < 1e-6)
+    }
+
+    @Test func aColumnAtItsMinimumGrowsBackInProportion() {
+        // Workspace 6: a terminal, Brave (can't go under 606pt, its weight
+        // below that) and a file manager, on a 2056pt screen.
+        let layout = StackingLayout(shape: .landscapeDefault)
+        layout.place(1, at: .soleSlot(lane: 0))
+        layout.place(2, at: .soleSlot(lane: 1))
+        layout.place(3, at: .soleSlot(lane: 2))
+        layout.setLaneWeights([0.294, 0.156, 0.55] + Array(repeating: 1, count: layout.shape.lanes - 3))
+        layout.raiseMinimumSize(2, to: CGSize(width: 606, height: 0))
+        let axis = (full: CGFloat(2056), innerGap: CGFloat(0))
+        let brave = { layout.laneExtents(used: layout.usedLanes, laneAxisFull: 2056, innerGap: 0).extents[1] }
+        #expect(abs(brave() - 606) < 0.5)
+
+        // Growing the terminal: Brave stays at its minimum, the file manager gives.
+        StackingResize.resizeLaneWidth(layout: layout, lane: 0, signum: +1, axis: axis)
+        #expect(abs(brave() - 606) < 0.5)
+        #expect(abs(layout.laneWeight(lane: 1) - 606.0 / 2056) < 1e-6)
+        let ratioAtMinimum = layout.laneWeight(lane: 1) / layout.laneWeight(lane: 2)
+
+        // Shrinking it again: Brave grows with the file manager, in proportion.
+        StackingResize.resizeLaneWidth(layout: layout, lane: 0, signum: -1, axis: axis)
+        StackingResize.resizeLaneWidth(layout: layout, lane: 0, signum: -1, axis: axis)
+        #expect(brave() > 606 + 1)
+        let ratio = layout.laneWeight(lane: 1) / layout.laneWeight(lane: 2)
+        #expect(abs(ratio - ratioAtMinimum) < 1e-6)
     }
 }

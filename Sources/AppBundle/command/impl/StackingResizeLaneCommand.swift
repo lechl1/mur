@@ -56,7 +56,12 @@ struct StackingResizeLaneCommand: Command {
         moveSizeMemory.forget()
         joinedColumnMemory.forget()
 
-        StackingResize.resizeLaneWidth(layout: layout, lane: current.lane0, signum: args.delta.val.signum)
+        StackingResize.resizeLaneWidth(
+            layout: layout,
+            lane: current.lane0,
+            signum: args.delta.val.signum,
+            axis: laneAxis(of: workspace),
+        )
         preferredSizeStore.learn(layout) // the sizes the user wants for this shape
         // The window doesn't move; the HUD re-reads the lane weights.
         StackingHud.shared.update(layout: layout, span: current)

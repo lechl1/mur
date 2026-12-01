@@ -104,7 +104,7 @@ struct StackingResizeCommand: Command {
 
         if isLaneAxis {
             // The other columns give or take the difference (matches the mouse resize).
-            StackingResize.resizeLaneWidth(layout: layout, lane: current.lane0, signum: signum)
+            StackingResize.resizeLaneWidth(layout: layout, lane: current.lane0, signum: signum, axis: laneAxis(of: workspace))
         } else {
             StackingResize.resizeSlot(layout: layout, lane: current.lane0, slot: current.slot0, signum: signum)
         }
@@ -210,14 +210,23 @@ extension StackingResize {
     /// the strip fills the screen. A lone column changes on its own,
     /// clamped to `[0.1, 1.0]`, and fit-or-center re-centres it (from
     /// `fillThreshold` up it fills, so shrinking jumps below that).
-    static func resizeLaneWidth(layout: StackingLayout, lane: Int, signum: Int, step: CGFloat = 0.1) {
+    /// `axis` (the lane axis's length and the gap between columns) puts
+    /// the columns' minimums in (`setLaneWidth`); without it they're left out.
+    static func resizeLaneWidth(
+        layout: StackingLayout,
+        lane: Int,
+        signum: Int,
+        step: CGFloat = 0.1,
+        axis: (full: CGFloat, innerGap: CGFloat)? = nil,
+    ) {
         let used = layout.usedLanes
-        guard lane >= 0, lane < layout.shape.lanes, used.contains(lane) else { return }
+        guard lane >= 0, lane < layout.shape.lanes, let idx = used.firstIndex(of: lane) else { return }
         var weights: [CGFloat] = []
         for l in 0 ..< layout.shape.lanes { weights.append(layout.laneWeight(lane: l)) }
         let before = weights
+        let screen = axis.flatMap { onScreen(layout, used: used, laneAxisFull: $0.full, innerGap: $0.innerGap) }
         let usedTotal = used.reduce(0.0) { $0 + weights[$1] }
-        let cur = weights[lane] / StackingLayout.renderedTotal(usedTotal)
+        let cur = screen?.widths[idx] ?? weights[lane] / StackingLayout.renderedTotal(usedTotal)
         var next = cur + CGFloat(signum) * step
         if used.count == 1 {
             next = max(0.1, min(1.0, next))
@@ -228,7 +237,7 @@ extension StackingResize {
                 next = StackingLayout.fillThreshold - step / 2
             }
         }
-        setLaneWidth(&weights, used: used, lanes: lane ... lane, width: next)
+        setLaneWidth(&weights, used: used, lanes: lane ... lane, width: next, screen: screen)
         guard zip(before, weights).contains(where: { abs($0 - $1) > 1e-6 }) else { return }
         layout.setLaneWeights(weights)
     }
