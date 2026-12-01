@@ -221,7 +221,12 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   the window server draws transparent, (next to) 0×0, or not at all — Dimify
   keeps its closed settings window that way. Every full refresh parks ghosts
   out of the grid, leaves them floating without recording them as explicit
-  floats, and tiles them back into their old cell once they're drawn again. **In the grid ⇒ tiled in the tree**
+  floats, and tiles them back into their old cell once they're drawn again. A window **too small to
+  tile** (`SmallWindows.swift`: either side under `minTileableSide`, 64pt,
+  by Accessibility or else the window server) registers as a popup and
+  never gets a cell: a browser's link-hover URL bubble is a window of its
+  own and used to take a column. Size is the only test, not how long the
+  window lives; `validateStillPopups` tiles it once it has grown. **In the grid ⇒ tiled in the tree**
   (`tileInTreeIfInGrid`, enforced on every layout): the inherited dialog
   heuristic floats a window that registers while it looks like a dialog
   (Spotify while hidden or launching), the grid mounted it anyway, and it

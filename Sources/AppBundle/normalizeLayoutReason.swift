@@ -37,7 +37,9 @@ private func validateStillPopups() async throws {
     for node in macosPopupWindowsContainer.children {
         let popup = (node as! MacWindow)
         let windowLevel = getWindowLevel(for: popup.windowId)
-        if try await popup.isWindowHeuristic(windowLevel) {
+        if try await popup.isWindowHeuristic(windowLevel),
+           try await !isTooSmallToTile(popup.windowId, popup.macApp)
+        {
             try await popup.relayoutWindow(on: focus.workspace)
             try await tryOnWindowDetected(popup)
             // mur — it registered as a popup, so it never got a grid cell.

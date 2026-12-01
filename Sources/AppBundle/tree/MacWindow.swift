@@ -278,7 +278,11 @@ extension Window {
 @MainActor
 private func unbindAndGetBindingDataForNewWindow(_ windowId: UInt32, _ macApp: MacApp, _ workspace: Workspace, window: Window?) async throws -> BindingData {
     let windowLevel = getWindowLevel(for: windowId)
-    return switch try await macApp.getAxUiElementWindowType(windowId, windowLevel) {
+    var type = try await macApp.getAxUiElementWindowType(windowId, windowLevel)
+    // mur — too small to be a window anyone works in (a browser's link-hover
+    // bubble): it never gets a tile (`SmallWindows.swift`).
+    if type != .popup, try await isTooSmallToTile(windowId, macApp) { type = .popup }
+    return switch type {
         case .popup: BindingData(parent: macosPopupWindowsContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
         // mur — a dialog tiles like any window: only the user floats one.
         case .dialog, .window: unbindAndGetBindingDataForNewTilingWindow(workspace, window: window)

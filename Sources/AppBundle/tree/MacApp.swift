@@ -224,14 +224,7 @@ final class MacApp: AbstractApp {
     func getAxUiElementWindowType(_ windowId: UInt32, _ windowLevel: MacOsWindowLevel?) async throws -> AxUiElementWindowType {
         return try await withWindow(windowId) { [nsApp, axApp, appId] window, job in
             window.getWindowType(axApp: axApp.threadGuarded, appId, nsApp.activationPolicy, windowLevel)
-        }
-            // mur — a window mur can't read any more is gone, not a window.
-            // A browser's link-hover bubble lives for milliseconds: a refresh
-            // lists it, the next one drops its dead AX element, and it
-            // registered as a `.window` and took a column. A real window is
-            // still listed and readable, and `validateStillPopups` tiles any
-            // popup that turns out to be one on the next refresh.
-            ?? .popup
+        } ?? .window
     }
 
     func isDialogHeuristic(_ windowId: UInt32, _ windowLevel: MacOsWindowLevel?) async throws -> Bool {
