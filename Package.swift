@@ -71,10 +71,17 @@ let package = Package(
             ],
             swiftSettings: swiftSettings,
         ),
+        // mur — the throwaway windows the real-OS test suite works on
+        // (`RealWindowSystemTest`): never the user's own.
+        .executableTarget(
+            name: "MurTestWindows",
+            swiftSettings: swiftSettings,
+        ),
         .testTarget(
             name: "AppBundleTests",
             dependencies: [
                 .target(name: "AppBundle"),
+                .target(name: "MurTestWindows"),
             ],
             swiftSettings: swiftSettings,
         ),

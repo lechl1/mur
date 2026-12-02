@@ -25,7 +25,7 @@ public final class TrayMenuModel: ObservableObject {
 @MainActor func updateTrayText() {
     let sortedMonitors = sortedMonitors
     let focus = focus
-    guard AXIsProcessTrusted() else {
+    guard windowSystem.isAccessibilityTrusted else {
         TrayMenuModel.shared.trayText = "⚠️ mur: grant Accessibility"
         TrayMenuModel.shared.trayItems = []
         TrayMenuModel.shared.workspaces = []

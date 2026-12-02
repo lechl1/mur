@@ -1,6 +1,8 @@
 @testable import AppBundle
 import Common
 
+/// The one app of the fast suite, standing in for `MacApp`. Its windows
+/// (`TestWindow`) live in `FakeWindowSystem` under its pid.
 final class TestApp: AbstractApp {
     let pid: Int32
     let rawAppBundleId: String?

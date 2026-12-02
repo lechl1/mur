@@ -83,20 +83,6 @@ func claudeSessionTitle(sessionId: String, cwd: String, projectsDir: URL = claud
     return nil
 }
 
-/// A process's argv (`KERN_PROCARGS2`), or nil when it can't be read.
-func processArguments(_ pid: pid_t) -> [String]? {
-    var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
-    var size = 0
-    guard unsafe sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return nil }
-    var buffer = [UInt8](repeating: 0, count: size)
-    guard unsafe sysctl(&mib, 3, &buffer, &size, nil, 0) == 0 else { return nil }
-    let argc = unsafe Int(buffer.withUnsafeBytes { unsafe $0.load(as: Int32.self) })
-    // argc, the executable path, NUL padding, then argv[0..<argc].
-    let parts = buffer[MemoryLayout<Int32>.size ..< size].split(separator: 0, omittingEmptySubsequences: true)
-    guard parts.count > argc else { return nil }
-    return parts.dropFirst().prefix(argc).map { String(decoding: $0, as: UTF8.self) }
-}
-
 /// The session id after `--resume` in `argv` (how mur relaunches one).
 func resumedSessionId(argv: [String]) -> String? {
     guard let i = argv.firstIndex(of: "--resume"), argv.indices.contains(i + 1),
@@ -147,7 +133,7 @@ func attributeClaudeSessions(
 func resumedSessionId(of window: Window) -> String? {
     guard let pid = (window as? MacWindow)?.macApp.pid,
           MacWindow.allWindows.count(where: { $0.macApp.pid == pid }) == 1,
-          let argv = processArguments(pid) else { return nil }
+          let argv = windowSystem.processArguments(pid) else { return nil }
     return resumedSessionId(argv: argv)
 }
 

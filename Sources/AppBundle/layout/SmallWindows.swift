@@ -22,9 +22,6 @@ func isTooSmallToTile(_ windowId: UInt32, _ macApp: MacApp) async throws -> Bool
     return size.map(isTooSmallToTile) ?? false
 }
 
-private func windowServerSize(_ windowId: UInt32) -> CGSize? {
-    guard let list = CGWindowListCopyWindowInfo([.optionIncludingWindow], windowId) as? [[String: Any]],
-          let bounds = list.first?[kCGWindowBounds as String] as? NSDictionary
-    else { return nil }
-    return CGRect(dictionaryRepresentation: bounds as CFDictionary)?.size
+func windowServerSize(_ windowId: UInt32) -> CGSize? {
+    windowSystem.windowServerWindows(.window(windowId))?.first?.bounds?.size
 }

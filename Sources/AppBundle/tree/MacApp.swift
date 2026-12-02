@@ -153,7 +153,7 @@ final class MacApp: AbstractApp {
         // Performance optimization. If possible avoid doing AX requests
         // (important for apps which are slow at responding even such basic AX requests. E.g. Godot)
         // Beware of the macOS bug: https://github.com/nikitabobko/AeroSpace/issues/101
-        if (!NSScreen.screensHaveSeparateSpaces || monitors.count == 1) &&
+        if (!windowSystem.screensHaveSeparateSpaces || monitors.count == 1) &&
             (lastNativeFocusedWindowId == windowId || windowsCount == 1)
         {
             nsApp.activate(options: .activateIgnoringOtherApps)
@@ -345,7 +345,7 @@ final class MacApp: AbstractApp {
     @MainActor
     static func refreshAliveWindowIds(ofPid pid: pid_t) async throws -> (MacApp, [UInt32])? {
         guard let nsApp = NSRunningApplication(processIdentifier: pid), nsApp.activationPolicy == .regular else { return nil }
-        let (_, ids) = try await refreshOneApp(nsApp, frontmostAppBundleId: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
+        let (_, ids) = try await refreshOneApp(nsApp, frontmostAppBundleId: windowSystem.frontmostAppBundleId)
         guard let app = MacApp.allAppsMap[pid] else { return nil }
         return (app, ids)
     }

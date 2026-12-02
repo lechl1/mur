@@ -1,7 +1,7 @@
 import AppKit
 import Common
 
-// mur — A MOVED WINDOW KEEPS ITS SIZE (see CLAUDE.md). The grid stores
+// mur — A MOVED WINDOW KEEPS ITS SIZE (see AGENTS.md). The grid stores
 // fractions, which mean different sizes on different screens and in strips
 // of different widths, so these helpers convert through the window's
 // rendered rect: what the user saw is what it keeps.
@@ -98,7 +98,7 @@ func halfwayRowShare(window: CGFloat, rows: Int) -> CGFloat {
 }
 
 /// mur — A WINDOW MOVED BACK INTO A COLUMN OF ITS OWN GETS BACK THE SIZE IT
-/// HAD WHEN THE USER STARTED MOVING IT (see CLAUDE.md). One window is
+/// HAD WHEN THE USER STARTED MOVING IT (see AGENTS.md). One window is
 /// remembered at a time: the first move of a window records the size it
 /// rendered at, its later moves keep that size (joining another column as a
 /// row narrows it to that column, and it must not come out at that width),
@@ -145,7 +145,7 @@ func startMove(of window: Window, renderedAt rect: Rect?) -> Rect? {
 }
 
 /// mur — A WINDOW JOINING ANOTHER COLUMN MEETS IT HALFWAY, FOR NOW (see
-/// CLAUDE.md). The column it joins as a row takes the width halfway between
+/// AGENTS.md). The column it joins as a row takes the width halfway between
 /// its own and the window's (rows in portrait: the height), and the column's
 /// old width is remembered. If the same window moves on into another column,
 /// another workspace or a column of its own, the column it leaves gets that
@@ -274,7 +274,7 @@ func restoreColumnLeft(by window: Window) {
     layout.keepLaneWidth(entry.width * scale, lane: lane)
 }
 
-/// mur — WHERE A WINDOW MOVED TO ANOTHER WORKSPACE LANDS (see CLAUDE.md).
+/// mur — WHERE A WINDOW MOVED TO ANOTHER WORKSPACE LANDS (see AGENTS.md).
 /// Its column and row there, counted among the used ones, and how many
 /// columns its workspace had. Rows and columns swap in portrait: these are
 /// lanes and slots.

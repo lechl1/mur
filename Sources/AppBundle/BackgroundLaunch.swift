@@ -42,11 +42,17 @@ extension MacApp {
     @MainActor var wasStartedInBackground: Bool? {
         let pid = nsApp.processIdentifier
         if let cached = startedInBackgroundCache[pid] { return cached }
-        let value: Bool? = launchServicesHasParentApp(pid: pid).map { hasLauncher in
-            !hasLauncher && parentPid(pid) == 1
-        }
+        let value = startedInBackground(pid: pid, windowSystem)
         startedInBackgroundCache[pid] = value
         return value
+    }
+}
+
+/// No app asked for the launch of `pid` and launchd is its parent; `nil`
+/// when LaunchServices can't be asked.
+func startedInBackground(pid: pid_t, _ system: any WindowSystem) -> Bool? {
+    system.launchHasParentApp(pid: pid).map { hasLauncher in
+        !hasLauncher && system.parentPid(of: pid) == 1
     }
 }
 
@@ -69,25 +75,4 @@ extension MacApp {
         lastUserClick: lastUserClickDate,
         now: .now,
     )
-}
-
-// _LSCopyApplicationInformation / _LSASNCreateWithPid: private, stable for
-// years; what `lsappinfo` itself uses. Looked up at runtime so a macOS that
-// drops them only loses this feature.
-private typealias LSASNCreateWithPid = @convention(c) (CFAllocator?, pid_t) -> Unmanaged<CFTypeRef>?
-private typealias LSCopyApplicationInformation = @convention(c) (Int32, CFTypeRef?, CFArray?) -> Unmanaged<CFDictionary>?
-private let kLSDefaultSessionID: Int32 = -2
-
-private let launchServices: (create: LSASNCreateWithPid, copy: LSCopyApplicationInformation)? = {
-    guard let handle = unsafe dlopen("/System/Library/Frameworks/CoreServices.framework/CoreServices", RTLD_LAZY),
-          let create = unsafe dlsym(handle, "_LSASNCreateWithPid"),
-          let copy = unsafe dlsym(handle, "_LSCopyApplicationInformation")
-    else { return nil }
-    return unsafe (unsafeBitCast(create, to: LSASNCreateWithPid.self), unsafeBitCast(copy, to: LSCopyApplicationInformation.self))
-}()
-
-private func launchServicesHasParentApp(pid: pid_t) -> Bool? {
-    guard let launchServices = unsafe launchServices, let asn = unsafe launchServices.create(nil, pid)?.takeRetainedValue() else { return nil }
-    guard let info = unsafe launchServices.copy(kLSDefaultSessionID, asn, nil)?.takeRetainedValue() as? [String: Any] else { return nil }
-    return info["LSParentASN"] != nil
 }

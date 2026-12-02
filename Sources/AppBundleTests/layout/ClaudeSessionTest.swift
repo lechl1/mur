@@ -139,7 +139,5 @@ struct ClaudeSessionAttributionTest {
         #expect(resumedSessionId(argv: argv) == "abc")
         #expect(workingDirectoryArgument(argv: argv) == "/r")
         #expect(resumedSessionId(argv: ["claude", "--resume"]) == nil)
-        // This very process has an argv to read.
-        #expect(processArguments(getpid())?.isEmpty == false)
     }
 }

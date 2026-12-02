@@ -9,18 +9,10 @@ func getWindowLevel(for windowId: UInt32) -> MacOsWindowLevel? {
     if let existing = cache[windowId] { return existing }
 
     var result: [UInt32: MacOsWindowLevel] = [:]
-    let options = CGWindowListOption(arrayLiteral: .excludeDesktopElements, .optionOnScreenOnly)
-    guard let cfArray = CGWindowListCopyWindowInfo(options, CGWindowID(0)) as? [CFDictionary] else { return nil }
-    for elem in cfArray {
-        let dict = elem as NSDictionary
-
-        guard let _windowLayer = dict[kCGWindowLayer] else { continue }
-        let windowLayer = ((_windowLayer as! CFNumber) as NSNumber).intValue
-
-        guard let _windowId = dict[kCGWindowNumber] else { continue }
-        let windowId = ((_windowId as! CFNumber) as NSNumber).uint32Value
-
-        result[windowId] = .new(windowLevel: windowLayer)
+    guard let list = windowSystem.windowServerWindows(.onScreen) else { return nil }
+    for window in list {
+        guard let layer = window.layer else { continue }
+        result[window.windowId] = .new(windowLevel: layer)
     }
     cache = result
     return result[windowId]

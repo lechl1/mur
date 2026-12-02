@@ -50,8 +50,4 @@ struct ParentProcessWorkspaceTest {
         )
         #expect(name == nil)
     }
-
-    @Test func theKernelKnowsThisProcessesParent() {
-        #expect(parentPid(getpid()) == getppid())
-    }
 }

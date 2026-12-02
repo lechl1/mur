@@ -15,15 +15,14 @@ import PrivateApi
 /// (window moves are no-ops until it is re-granted).
 @MainActor
 func checkAccessibilityPermissions() async throws {
-    let options = [axTrustedCheckOptionPrompt: true]
-    if AXIsProcessTrustedWithOptions(options as CFDictionary) { return }
+    if windowSystem.requestAccessibilityTrust() { return }
     if isDebug {
         print("⚠️  mur DEBUG: Accessibility not granted — daemon staying up but window moves are no-ops.")
         print("    Grant via System Settings → Privacy & Security → Accessibility → MurApp.")
         return
     }
     TrayMenuModel.shared.trayText = "⚠️ mur: grant Accessibility"
-    try await waitUntil(AXIsProcessTrusted)
+    try await waitUntil { windowSystem.isAccessibilityTrusted }
 }
 
 /// mur — the startup restore waits for the screen to be unlocked.

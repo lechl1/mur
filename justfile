@@ -56,7 +56,7 @@ uninstall: stop
     bash install-app.sh --uninstall
     @echo "🗑  Removed {{prefix}}/bin/mur"
 
-# Launch the daemon fully detached so global hotkeys register (see CLAUDE.md):
+# Launch the daemon fully detached so global hotkeys register (see AGENTS.md):
 # nohup alone only ignores SIGHUP and leaves the process on the shell's tty
 # and session, which breaks hotkey registration. macOS has no `setsid`, so
 # perl starts a new session (no controlling tty) before exec'ing the app.

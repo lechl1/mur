@@ -1,24 +1,35 @@
 @testable import AppBundle
 import AppKit
 
+/// A window of `TestApp`, standing in for `MacWindow`. Its frame, title and
+/// native state live in `FakeWindowSystem`, so what mur writes is answered
+/// as the real system would answer it (a minimum size, an app's size steps,
+/// echoes) and a test can change the window from outside, as an app or the
+/// user would.
 final class TestWindow: Window, CustomStringConvertible {
-    private var _rect: Rect?
-
     @MainActor
-    private init(_ id: UInt32, _ parent: NonLeafTreeNodeObject, _ adaptiveWeight: CGFloat, _ rect: Rect?) {
-        _rect = rect
+    private init(_ id: UInt32, _ parent: NonLeafTreeNodeObject, _ adaptiveWeight: CGFloat) {
         super.init(id: id, TestApp.shared, lastFloatingSize: nil, parent: parent, adaptiveWeight: adaptiveWeight, index: INDEX_BIND_LAST)
     }
 
     @discardableResult
     @MainActor
     static func new(id: UInt32, parent: NonLeafTreeNodeObject, adaptiveWeight: CGFloat = 1, rect: Rect? = nil) -> TestWindow {
-        let wi = TestWindow(id, parent, adaptiveWeight, rect)
+        FakeWindowSystem.shared.openWindow(FakeWindowSystem.FakeWindow(
+            windowId: id,
+            pid: TestApp.shared.pid,
+            title: "TestWindow(\(id))",
+            frame: rect.map { CGRect(x: $0.topLeftX, y: $0.topLeftY, width: $0.width, height: $0.height) },
+        ))
+        let wi = TestWindow(id, parent, adaptiveWeight)
         TestApp.shared._windows.append(wi)
         return wi
     }
 
     nonisolated var description: String { "TestWindow(\(windowId))" }
+
+    private var fake: FakeWindowSystem { FakeWindowSystem.shared }
+    private var axInfo: AxWindowInfo? { try? fake.axWindow(pid: app.pid, windowId: windowId) }
 
     @MainActor
     override func nativeFocus() {
@@ -27,18 +38,24 @@ final class TestWindow: Window, CustomStringConvertible {
     }
 
     override func closeAxWindow() {
+        fake.closeWindow(windowId)
         unbindFromParent()
     }
 
     override var title: String {
         get async { // redundant async. todo create bug report to Swift
-            description
+            axInfo?.title ?? description
         }
     }
 
+    override var isMacosMinimized: Bool { get async { axInfo?.isMinimized == true } }
+    override var isMacosFullscreen: Bool { get async { axInfo?.isFullscreen == true } }
+
     @MainActor override func getAxRect() async throws -> Rect? { // todo change to not Optional
-        _rect
+        axInfo?.frame.map { Rect(topLeftX: $0.minX, topLeftY: $0.minY, width: $0.width, height: $0.height) }
     }
+
+    override func getAxSize() async throws -> CGSize? { axInfo?.frame?.size }
 
     /// Full frame writes, for the tests of what the layout writes.
     private(set) var frameWrites: [(CGPoint?, CGSize?)] = []
@@ -46,5 +63,6 @@ final class TestWindow: Window, CustomStringConvertible {
     override func setAxFrame(_ topLeft: CGPoint?, _ size: CGSize?) {
         frameChangedElsewhere()
         frameWrites.append((topLeft, size))
+        try? fake.setAxFrame(pid: app.pid, windowId: windowId, topLeft: topLeft, size: size)
     }
 }

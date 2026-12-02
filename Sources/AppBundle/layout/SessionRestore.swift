@@ -362,7 +362,7 @@ func resolveTerminalCwd(_ window: Window) async -> String? {
     // A process mur relaunched for this window says where it was started.
     if let pid = (window as? MacWindow)?.macApp.pid,
        MacWindow.allWindows.count(where: { $0.macApp.pid == pid }) == 1,
-       let cwd = processArguments(pid).flatMap(workingDirectoryArgument)
+       let cwd = windowSystem.processArguments(pid).flatMap(workingDirectoryArgument)
     {
         pendingSpawnedCwds.removeAll { $0.cwd == cwd }
         lastKnownTerminalCwd[window.windowId] = cwd

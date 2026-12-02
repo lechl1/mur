@@ -45,6 +45,16 @@ func setUpWorkspacesForTests() {
 
     TestApp.shared.focusedWindow = nil
     TestApp.shared.windows = []
+    installFakeWindowSystem()
+}
+
+/// macOS for the fast suite: a fresh `FakeWindowSystem` with `TestApp` running.
+@MainActor
+func installFakeWindowSystem() {
+    let fake = FakeWindowSystem.shared
+    fake.reset()
+    fake.addApp(pid: TestApp.shared.pid)
+    installWindowSystem(fake)
 }
 
 extension ParsedCmd {

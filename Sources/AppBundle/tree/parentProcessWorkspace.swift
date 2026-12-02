@@ -20,7 +20,7 @@ func workspaceOfParentProcess(of pid: pid_t) -> Workspace? {
     }
     let name = parentProcessWorkspaceName(
         of: pid,
-        parentOf: parentPid,
+        parentOf: { windowSystem.parentPid(of: $0) },
         workspacesOf: { workspacesByPid[$0] ?? [] },
         lastFocusedOf: { lastFocusedWorkspaceNameByPid[$0] },
         focused: focus.workspace.name,
@@ -51,14 +51,4 @@ func parentProcessWorkspaceName(
         ancestor = parentOf(current)
     }
     return nil
-}
-
-/// The parent of `pid`, from the kernel's process table.
-func parentPid(_ pid: pid_t) -> pid_t? {
-    var info = unsafe kinfo_proc()
-    var size = unsafe MemoryLayout<kinfo_proc>.stride
-    var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
-    guard unsafe sysctl(&mib, u_int(mib.count), &info, &size, nil, 0) == 0, size > 0 else { return nil }
-    let ppid = unsafe info.kp_eproc.e_ppid
-    return ppid > 0 ? ppid : nil
 }

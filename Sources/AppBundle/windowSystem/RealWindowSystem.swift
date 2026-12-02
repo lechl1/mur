@@ -1,0 +1,224 @@
+import AppKit
+import Common
+import os
+import PrivateApi
+
+/// mur — the `WindowSystem` macOS provides: Accessibility, the window
+/// server (`CGWindowListCopyWindowInfo`), the kernel's process table,
+/// LaunchServices and AppKit. Stateless: every call asks again.
+final class RealWindowSystem: WindowSystem {
+    /// How long one Accessibility call waits for the app before it gives up
+    /// with `AxError.cannotComplete`. AX's default is several seconds.
+    private static let axMessagingTimeout: Float = 1
+
+    // MARK: Accessibility
+
+    var isAccessibilityTrusted: Bool { AXIsProcessTrusted() }
+
+    func requestAccessibilityTrust() -> Bool {
+        AXIsProcessTrustedWithOptions([axTrustedCheckOptionPrompt: true] as CFDictionary)
+    }
+
+    func axWindowIds(pid: pid_t) throws(AxError) -> [UInt32] {
+        try axWindowElements(pid: pid).map(\.windowId)
+    }
+
+    func axWindow(pid: pid_t, windowId: UInt32) throws(AxError) -> AxWindowInfo? {
+        guard let element = try axWindowElement(pid: pid, windowId: windowId) else { return nil }
+        let frame: CGRect? = switch (element.get(Ax.topLeftCornerAttr), element.get(Ax.sizeAttr)) {
+            case (let topLeft?, let size?): CGRect(origin: topLeft, size: size)
+            default: nil
+        }
+        return AxWindowInfo(
+            role: element.get(Ax.roleAttr),
+            subrole: element.get(Ax.subroleAttr),
+            title: element.get(Ax.titleAttr),
+            frame: frame,
+            isMinimized: element.get(Ax.minimizedAttr) == true,
+            isFullscreen: element.get(Ax.isFullscreenAttr) == true,
+        )
+    }
+
+    func setAxFrame(pid: pid_t, windowId: UInt32, topLeft: CGPoint?, size: CGSize?) throws(AxError) {
+        guard let element = try axWindowElement(pid: pid, windowId: windowId) else { return }
+        if let size { try write(element, Ax.sizeAttr, size) }
+        guard let topLeft else { return }
+        try write(element, Ax.topLeftCornerAttr, topLeft)
+        if let size { try write(element, Ax.sizeAttr, size) }
+    }
+
+    func observeAx(pid: pid_t, on elements: Set<AxObservedElement>, _ handler: @escaping @Sendable (AxEvent) -> Void) -> (any AxObservation)? {
+        RealAxObservation.start(pid: pid, elements, handler)
+    }
+
+    private func axWindowElements(pid: pid_t) throws(AxError) -> [WindowIdAndAxUiElement] {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, Self.axMessagingTimeout)
+        var raw: AnyObject?
+        let error = unsafe AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &raw)
+        switch error {
+            // Not `Ax.windowsAttr`: its unit-test branch reads test dumps, and the
+            // real suite runs this in a test process.
+            case .success:
+                return ((raw as? [AXUIElement]) ?? []).compactMap { element in
+                    element.containingWindowId().map { (windowId: $0, ax: element) }
+                }
+            case .noValue, .attributeUnsupported: return []
+            case .cannotComplete: throw .cannotComplete
+            default: throw .failed(error.rawValue)
+        }
+    }
+
+    private func axWindowElement(pid: pid_t, windowId: UInt32) throws(AxError) -> AXUIElement? {
+        guard let element = try axWindowElements(pid: pid).first(where: { $0.windowId == windowId })?.ax else { return nil }
+        AXUIElementSetMessagingTimeout(element, Self.axMessagingTimeout)
+        return element
+    }
+
+    private func write<Attr: WritableAttr>(_ element: AXUIElement, _ attr: Attr, _ value: Attr.T) throws(AxError) {
+        guard let value = attr.setter(value) else { return }
+        let error = AXUIElementSetAttributeValue(element, attr.key as CFString, value)
+        switch error {
+            case .success: return
+            case .cannotComplete: throw .cannotComplete
+            default: throw .failed(error.rawValue)
+        }
+    }
+
+    // MARK: Window server
+
+    func windowServerWindows(_ scope: WindowServerScope) -> [WindowServerWindow]? {
+        let list: CFArray? = switch scope {
+            case .all: CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID)
+            case .onScreen: CGWindowListCopyWindowInfo([.excludeDesktopElements, .optionOnScreenOnly], CGWindowID(0))
+            case .window(let windowId): CGWindowListCopyWindowInfo([.optionIncludingWindow], windowId)
+        }
+        guard let infos = list as? [[String: Any]] else { return nil }
+        return infos.compactMap { info in
+            guard let windowId = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value else { return nil }
+            return WindowServerWindow(
+                windowId: windowId,
+                ownerPid: (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
+                bounds: (info[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0 as CFDictionary) },
+                layer: (info[kCGWindowLayer as String] as? NSNumber)?.intValue,
+                alpha: (info[kCGWindowAlpha as String] as? NSNumber).map { CGFloat($0.doubleValue) },
+                isOnScreen: (info[kCGWindowIsOnscreen as String] as? NSNumber)?.boolValue ?? false,
+            )
+        }
+    }
+
+    // MARK: Processes
+
+    func parentPid(of pid: pid_t) -> pid_t? {
+        var info = unsafe kinfo_proc()
+        var size = unsafe MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        guard unsafe sysctl(&mib, u_int(mib.count), &info, &size, nil, 0) == 0, size > 0 else { return nil }
+        let ppid = unsafe info.kp_eproc.e_ppid
+        return ppid > 0 ? ppid : nil
+    }
+
+    /// `KERN_PROCARGS2`: argc, the executable path, NUL padding, then argv.
+    func processArguments(_ pid: pid_t) -> [String]? {
+        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size = 0
+        guard unsafe sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return nil }
+        var buffer = [UInt8](repeating: 0, count: size)
+        guard unsafe sysctl(&mib, 3, &buffer, &size, nil, 0) == 0 else { return nil }
+        let argc = unsafe Int(buffer.withUnsafeBytes { unsafe $0.load(as: Int32.self) })
+        let parts = buffer[MemoryLayout<Int32>.size ..< size].split(separator: 0, omittingEmptySubsequences: true)
+        guard parts.count > argc else { return nil }
+        return parts.dropFirst().prefix(argc).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    func isProcessRunning(_ pid: pid_t) -> Bool {
+        NSRunningApplication(processIdentifier: pid).map { !$0.isTerminated } ?? false
+    }
+
+    func launchHasParentApp(pid: pid_t) -> Bool? {
+        guard let launchServices = unsafe launchServices, let asn = unsafe launchServices.create(nil, pid)?.takeRetainedValue() else { return nil }
+        guard let info = unsafe launchServices.copy(kLSDefaultSessionID, asn, nil)?.takeRetainedValue() as? [String: Any] else { return nil }
+        return info["LSParentASN"] != nil
+    }
+
+    var frontmostAppBundleId: String? { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
+
+    // MARK: Screens and input
+
+    var screensHaveSeparateSpaces: Bool { NSScreen.screensHaveSeparateSpaces }
+    var isLeftMouseButtonDown: Bool { NSEvent.pressedMouseButtons == 1 }
+    var mouseLocation: CGPoint { NSEvent.mouseLocation }
+}
+
+// _LSCopyApplicationInformation / _LSASNCreateWithPid: private, stable for
+// years; what `lsappinfo` itself uses. Looked up at runtime so a macOS that
+// drops them only loses the launch origin (`BackgroundLaunch`).
+private typealias LSASNCreateWithPid = @convention(c) (CFAllocator?, pid_t) -> Unmanaged<CFTypeRef>?
+private typealias LSCopyApplicationInformation = @convention(c) (Int32, CFTypeRef?, CFArray?) -> Unmanaged<CFDictionary>?
+private let kLSDefaultSessionID: Int32 = -2
+
+private let launchServices: (create: LSASNCreateWithPid, copy: LSCopyApplicationInformation)? = {
+    guard let handle = unsafe dlopen("/System/Library/Frameworks/CoreServices.framework/CoreServices", RTLD_LAZY),
+          let create = unsafe dlsym(handle, "_LSASNCreateWithPid"),
+          let copy = unsafe dlsym(handle, "_LSCopyApplicationInformation")
+    else { return nil }
+    return unsafe (unsafeBitCast(create, to: LSASNCreateWithPid.self), unsafeBitCast(copy, to: LSCopyApplicationInformation.self))
+}()
+
+/// One app's window notifications, on a thread of its own: an `AXObserver`
+/// on the app element (window created, destroyed), on each window it has
+/// now (moved, resized, destroyed, minimized and back), or both.
+private final class RealAxObservation: AxObservation, @unchecked Sendable {
+    private let handler: @Sendable (AxEvent) -> Void
+    private let isStopped = OSAllocatedUnfairLock(initialState: false)
+
+    private init(_ handler: @escaping @Sendable (AxEvent) -> Void) { self.handler = handler }
+
+    static func start(pid: pid_t, _ elements: Set<AxObservedElement>, _ handler: @escaping @Sendable (AxEvent) -> Void) -> RealAxObservation? {
+        let observation = RealAxObservation(handler)
+        let started = DispatchSemaphore(value: 0)
+        let isObserving = OSAllocatedUnfairLock(initialState: false)
+        let thread = Thread {
+            var observer: AXObserver? = nil
+            let callback: AXObserverCallback = { _, element, notification, refcon in
+                guard let refcon = unsafe refcon else { return }
+                let observation = unsafe Unmanaged<RealAxObservation>.fromOpaque(refcon).takeUnretainedValue()
+                guard let kind = AxNotification(rawValue: notification as String) else { return }
+                observation.handler(AxEvent(notification: kind, windowId: element.containingWindowId()))
+            }
+            guard unsafe AXObserverCreate(pid, callback, &observer) == .success, let observer else {
+                started.signal()
+                return
+            }
+            let refcon = unsafe Unmanaged.passUnretained(observation).toOpaque()
+            let app = AXUIElementCreateApplication(pid)
+            for notification in [AxNotification.windowCreated, .destroyed] where elements.contains(.app) {
+                unsafe _ = AXObserverAddNotification(observer, app, notification.rawValue as CFString, refcon)
+            }
+            var windows: AnyObject?
+            if elements.contains(.windows), unsafe AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windows) == .success {
+                for window in (windows as? [AXUIElement]) ?? [] {
+                    for notification in [AxNotification.moved, .resized, .destroyed, .miniaturized, .deminiaturized] {
+                        unsafe _ = AXObserverAddNotification(observer, window, notification.rawValue as CFString, refcon)
+                    }
+                }
+            }
+            CFRunLoopAddSource(CFRunLoopGetCurrent(), AXObserverGetRunLoopSource(observer), .defaultMode)
+            isObserving.withLock { $0 = true }
+            started.signal()
+            while !observation.isStopped.withLock({ $0 }) {
+                _ = CFRunLoopRunInMode(.defaultMode, 0.1, false)
+            }
+            CFRunLoopRemoveSource(CFRunLoopGetCurrent(), AXObserverGetRunLoopSource(observer), .defaultMode)
+            withExtendedLifetime(observation) {}
+        }
+        thread.name = "mur AX observation \(pid)"
+        thread.start()
+        started.wait()
+        return isObserving.withLock { $0 } ? observation : nil
+    }
+
+    func stop() {
+        isStopped.withLock { $0 = true }
+    }
+}

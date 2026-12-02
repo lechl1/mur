@@ -12,7 +12,7 @@ import AppKit
 /// the resize handler continuously advances `lastAppliedLayoutPhysicalRect`.
 @MainActor var currentlyResizedWithMouseWindowId: UInt32? = nil
 
-var isLeftMouseButtonDown: Bool { NSEvent.pressedMouseButtons == 1 }
+var isLeftMouseButtonDown: Bool { windowSystem.isLeftMouseButtonDown }
 
 @MainActor
 func isManipulatedWithMouse(_ window: Window) async throws -> Bool {
@@ -33,6 +33,6 @@ func isManipulatedWithMouse(_ window: Window) async throws -> Bool {
 /// Same motivation as in monitorFrameNormalized
 var mouseLocation: CGPoint {
     let mainMonitorHeight: CGFloat = mainMonitor.height
-    let location = NSEvent.mouseLocation
+    let location = windowSystem.mouseLocation
     return location.copy(\.y, mainMonitorHeight - location.y)
 }

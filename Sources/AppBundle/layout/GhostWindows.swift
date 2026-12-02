@@ -28,17 +28,14 @@ func isGhostFrame(alpha: CGFloat, size: CGSize) -> Bool {
 @MainActor
 func windowServerGhostIds(among candidates: Set<WindowId>) -> Set<WindowId> {
     guard !candidates.isEmpty,
-          let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]],
+          let list = windowSystem.windowServerWindows(.all),
           !list.isEmpty
     else { return [] }
     var drawn: Set<WindowId> = []
     var ghosts: Set<WindowId> = []
-    for info in list {
-        guard let id = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value, candidates.contains(id) else { continue }
-        let alpha = (info[kCGWindowAlpha as String] as? NSNumber).map { CGFloat($0.doubleValue) } ?? 1
-        let bounds = (info[kCGWindowBounds as String] as? NSDictionary)
-            .flatMap { CGRect(dictionaryRepresentation: $0 as CFDictionary) } ?? .zero
-        if isGhostFrame(alpha: alpha, size: bounds.size) { ghosts.insert(id) } else { drawn.insert(id) }
+    for window in list where candidates.contains(window.windowId) {
+        let size = window.bounds?.size ?? .zero
+        if isGhostFrame(alpha: window.alpha ?? 1, size: size) { ghosts.insert(window.windowId) } else { drawn.insert(window.windowId) }
     }
     return ghosts.union(candidates.subtracting(drawn).subtracting(ghosts))
 }

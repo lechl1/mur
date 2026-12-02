@@ -164,7 +164,7 @@ extension ClosedElsewhere.AppIdentity {
 /// Is the process `pid` still running?
 @MainActor
 func isProcessRunning(_ pid: Int32) -> Bool {
-    NSRunningApplication(processIdentifier: pid).map { !$0.isTerminated } ?? false
+    windowSystem.isProcessRunning(pid)
 }
 
 /// Remember a tiled window closing on a workspace the user isn't on.
