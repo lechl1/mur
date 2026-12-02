@@ -619,9 +619,14 @@ used to land on the focused workspace. mur records when each app quits
 (`MacApp.destroy`); a window that app opens within `relaunchWindow` (10
 min) registers on the workspace of its ghost in the arrangement
 (`ArrangementStore.ghostWorkspace`): the ghost with the same title, else
-the app's ghosts if they're all on one workspace. Only then is a window
-steered outside restore mode. An app that quit long ago still opens where
-the user is.
+the app's ghosts if they're all on one workspace. **A freshly launched
+app counts too** (`isFreshLaunch`): a window within `freshLaunchSpan` (60s)
+of its process starting goes to its ghosts' workspace however long ago the
+app quit, whoever quit it and whether mur saw it go, up to as many windows
+as it has ghosts (`ghostCount`). Only the 10 minutes after a quit used to
+count, and an app reopened later piled up on the focused workspace. A
+launch from a windowed process (`just dev` in a terminal) still follows
+its parent. Only then is a window steered outside restore mode.
 
 **A window closed on a workspace the user isn't on comes back there**
 (`ClosedElsewhere.swift`). The user closes windows where they are, so a

@@ -301,6 +301,17 @@ final class ArrangementStore {
         return found.cell
     }
 
+    /// How many of `appId`'s entries are ghosts (no placed window holds
+    /// them): the windows a freshly launched app may be bringing back.
+    func ghostCount(appId: String, isPlaced: (WindowId) -> Bool) -> Int {
+        workspaces.reduce(0) { sum, entry in
+            let ids = liveIds[entry.key] ?? [:]
+            return sum + Arrangement.paths(entry.value).count { p in
+                entry.value[p.column].windows[p.row].appId == appId && !(ids[p].map(isPlaced) ?? false)
+            }
+        }
+    }
+
     /// The workspace a window of `appId` titled `title` had before its app
     /// quit — see `workspaceOfRelaunchedApp`. Only ghosts count: an entry
     /// whose window is still placed is somebody else. The ghost with the

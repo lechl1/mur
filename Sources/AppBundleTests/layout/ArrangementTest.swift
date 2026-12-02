@@ -253,6 +253,9 @@ struct ArrangementTest {
         #expect(store.ghostWorkspace(appId: "mail", title: "", isPlaced: live) == nil)
         // A window that is still open is no ghost.
         #expect(store.ghostWorkspace(appId: "app", title: "x", isPlaced: live) == nil)
+        // A fresh launch waits for as many windows as the app has ghosts.
+        #expect(store.ghostCount(appId: "mail", isPlaced: live) == 2)
+        #expect(store.ghostCount(appId: "app", isPlaced: live) == 0)
     }
 
     @Test func aRelaunchedAppWithItsGhostsOnOneWorkspaceGoesThere() {
@@ -276,6 +279,16 @@ struct RelaunchedAppsTest {
         #expect(apps.isRelaunch("mail", at: quit.addingTimeInterval(30)))
         #expect(!apps.isRelaunch("mail", at: quit.addingTimeInterval(RelaunchedApps.relaunchWindow + 1)))
         #expect(!apps.isRelaunch("other", at: quit.addingTimeInterval(30)))
+    }
+
+    /// An app started a moment ago goes back to its ghosts however long ago
+    /// it quit: creeper, reopened 14 minutes after it quit on workspace 6,
+    /// opened on the focused workspace.
+    @Test func anAppStartedAMomentAgoIsAFreshLaunch() {
+        let launch = Date(timeIntervalSince1970: 1_000_000)
+        #expect(RelaunchedApps.isFreshLaunch(launch, at: launch.addingTimeInterval(5)))
+        #expect(!RelaunchedApps.isFreshLaunch(launch, at: launch.addingTimeInterval(RelaunchedApps.freshLaunchSpan + 1)))
+        #expect(!RelaunchedApps.isFreshLaunch(nil, at: launch))
     }
 }
 

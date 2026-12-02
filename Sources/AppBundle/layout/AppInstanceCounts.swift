@@ -75,18 +75,26 @@ struct AppInstanceCounts {
 /// How many windows of `appId` mur is waiting for, or nil when it waits for
 /// none (then no window is steered anyway).
 @MainActor
-func expectedWindowCount(appId: String) -> Int? {
+func expectedWindowCount(appId: String, freshLaunch: Bool = false) -> Int? {
     if relaunchedApps.isRelaunch(appId), let n = appInstanceCounts.countAtQuit(appId) { return n }
+    // A launch mur didn't see the quit of waits for the app's ghosts.
+    if freshLaunch { return arrangementStore.ghostCount(appId: appId, isPlaced: isPlacedAnywhere) }
     if isRestoringWindowState, arrangementStore.entryCount > 0 { return arrangementStore.openEntryCount(appId: appId) }
     return nil
 }
 
 /// Whether a window of `appId` registering now, outside startup, is new.
 @MainActor
-func opensNewInstance(appId: String?) -> Bool {
+func opensNewInstance(appId: String?, freshLaunch: Bool = false) -> Bool {
     guard !isStartup, let appId else { return false }
     return AppInstanceCounts.isNewInstance(
         count: appInstanceCounts.count(appId) + 1,
-        expected: expectedWindowCount(appId: appId),
+        expected: expectedWindowCount(appId: appId, freshLaunch: freshLaunch),
     )
+}
+
+/// Whether some workspace's grid holds `id`.
+@MainActor
+func isPlacedAnywhere(_ id: WindowId) -> Bool {
+    Workspace.all.contains { $0.stackingLayout.placements[id] != nil }
 }
