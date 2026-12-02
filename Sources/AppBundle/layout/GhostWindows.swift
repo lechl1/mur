@@ -39,7 +39,7 @@ let unlistedGhostGrace: TimeInterval = 1
 @MainActor
 func windowServerGhostIds(among candidates: Set<WindowId>, now: Date = .now) -> Set<WindowId> {
     guard !candidates.isEmpty,
-          let list = windowSystem.windowServerWindows(.all),
+          let list = windowServerAllWindows(), // the refresh's one list
           !list.isEmpty
     else { return [] }
     var drawn: Set<WindowId> = []
