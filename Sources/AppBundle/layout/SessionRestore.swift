@@ -93,9 +93,8 @@ final class TerminalSessionStore {
     }
 
     func save() {
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         guard let data = try? JSONEncoder().encode(all) else { return }
-        try? data.write(to: url, options: .atomic)
+        try? writePrivately(data, to: url)
     }
 }
 

@@ -42,9 +42,8 @@ final class LastWorkspaceStore {
 
     func save(_ value: LastWorkspaces) {
         guard value != load() else { return }
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         guard let data = try? JSONEncoder().encode(value) else { return }
-        try? data.write(to: url, options: .atomic)
+        try? writePrivately(data, to: url)
     }
 }
 

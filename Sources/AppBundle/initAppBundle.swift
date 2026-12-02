@@ -4,6 +4,7 @@ import Foundation
 
 @MainActor public func initAppBundle() {
     redirectStderrIfDiscarded() // mur — see DaemonLog
+    tightenPrivateDirectory() // mur — state files are owner-only, see PrivateFiles
     fireAndForget { @MainActor in
         initTerminationHandler()
         unsafe _isCli = false

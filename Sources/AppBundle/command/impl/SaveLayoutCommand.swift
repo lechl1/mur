@@ -28,8 +28,7 @@ struct SaveLayoutCommand: Command {
             "Open it with:  mur open-layout \(name) [dir]",
         ])
         do {
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try toml.write(to: url, atomically: true, encoding: .utf8)
+            try writePrivately(toml, to: url)
         } catch {
             io.err("can't write \(url.path): \(error.localizedDescription)")
             return .fail

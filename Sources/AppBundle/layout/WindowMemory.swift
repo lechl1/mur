@@ -283,10 +283,8 @@ final class WindowMemory {
             }
         }
         let payload = OnDisk(version: 5, entries: flat)
-        let dir = storeURL.deletingLastPathComponent()
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         guard let data = try? JSONEncoder().encode(payload) else { return false }
-        try? data.write(to: storeURL, options: .atomic)
+        try? writePrivately(data, to: storeURL)
         return true
     }
 }

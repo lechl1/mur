@@ -120,9 +120,8 @@ struct ClosedElsewhere {
 
     private func save() {
         guard let url else { return }
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         guard let data = try? JSONEncoder().encode(entries) else { return }
-        try? data.write(to: url, options: .atomic)
+        try? writePrivately(data, to: url)
     }
 }
 

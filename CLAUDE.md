@@ -812,11 +812,23 @@ never fire.
 the terminal's Accessibility grant: fine for a quick look, never for the
 daemon you use.
 
+## State files are private (`PrivateFiles.swift`)
+
+`~/.config/mur` holds every window and tab title, terminal cwds and Claude
+session ids, and `~/.config` is usually world-readable. So the directory is
+0700 and its files 0600: every write under it goes through
+`writePrivately` (a 0600 temp file renamed into place, so no 0644 moment),
+and `tightenPrivateDirectory` narrows an older directory at startup. Never
+write there with `Data.write(to:)` or `String.write(to:)`: they use the
+umask's 0644.
+
 ## The daemon's log (`DaemonLog.swift`)
 
-`just start` sends stderr to `/tmp/mur.log`; launched any other way (login,
-Finder, depot) macOS hands mur `/dev/null`, so `redirectStderrIfDiscarded`
-points it at `~/Library/Logs/mur.log` (rotated to `.1` past 5MB). Outside
+However mur is launched (`just start`, login, Finder, depot) its stdout and
+stderr are `/dev/null`, so `redirectStderrIfDiscarded` points them at
+`~/Library/Logs/mur.log` (`just logs` follows it; rotated to `.1` past 5MB).
+It is created 0600 and never through a symlink: it holds window titles and
+cwds. It used to be `/tmp/mur.log`, 0644 in a shared directory. Outside
 startup mur logs every window that **joins a grid** (where, and why:
 unparked, terminal, ghost cell, heuristic), **leaves its tile** (minimized,
 hidden, fullscreen, closed) and every ghost parked or drawn again. A column

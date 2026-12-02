@@ -16,7 +16,9 @@ installed_binary := installed_app / "Contents/MacOS/MurApp"
 installed_cli    := installed_app / "Contents/MacOS/mur"
 
 prefix := "/usr/local"
-log    := "/tmp/mur.log"
+# The daemon writes its own log (DaemonLog.swift): owner-only, appended,
+# rotated past 5MB. Not /tmp: it holds window titles and cwds.
+log    := env_var("HOME") / "Library/Logs/mur.log"
 
 # Show available recipes.
 default:
@@ -59,12 +61,13 @@ uninstall: stop
 # and session, which breaks hotkey registration. macOS has no `setsid`, so
 # perl starts a new session (no controlling tty) before exec'ing the app.
 # Runs the installed app: the only bundle, so the only one with a grant.
+# stdout/stderr are /dev/null: mur then opens {{log}} itself (0600).
 start:
     #!/usr/bin/env bash
     set -uo pipefail
     bin="{{installed_binary}}"
     test -x "$bin" || { echo "error: $bin is not installed: run 'just install'" >&2; exit 1; }
-    (nohup perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' -- "$bin" </dev/null >"{{log}}" 2>&1 &) ; disown 2>/dev/null || true
+    (nohup perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' -- "$bin" </dev/null >/dev/null 2>&1 &) ; disown 2>/dev/null || true
     echo "▶  Started $bin — logs at {{log}}"
 
 # Restart the daemon.
