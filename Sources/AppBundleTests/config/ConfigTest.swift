@@ -39,6 +39,15 @@ final class ConfigTest: XCTestCase {
         assertEquals(set.minimumWindowWidth, 0)
     }
 
+    func testKeyResizesSnapToA210PartGridUnlessTurnedOff() {
+        assertEquals(defaultConfig.resizeSnapToGrid, true)
+        assertEquals(defaultConfig.resizeGridDivisions, 210)
+        let (set, errors) = parseConfig("resize-snap-to-grid = false\nresize-grid-divisions = 100")
+        assertEquals(errors, [])
+        assertEquals(set.resizeSnapToGrid, false)
+        assertEquals(set.resizeGridDivisions, 100)
+    }
+
     func testFocusFollowsMouseAcrossMonitorsIsOnUnlessTurnedOff() {
         assertEquals(defaultConfig.focusFollowsMouseAcrossMonitors, true)
         let (off, errors) = parseConfig("focus-follows-mouse-across-monitors = false")

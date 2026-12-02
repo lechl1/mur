@@ -164,6 +164,21 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   and `stacking-resize-lane` move a column's width and a row's height by it.
   The fraction ladder is left only for `resizeLane` and for callers that
   pass no step (`stacking-move`'s make-room shrink).
+- **A key resize snaps to a grid** (`resize-snap-to-grid`, default true;
+  `resize-grid-divisions`, default 210, 0 turns it off;
+  `StackingResize.gridStep`, `keyResizeStops`). The grid divides the room
+  the windows share on an axis (gaps left out) into that many parts. A
+  press goes to the next stop in its direction, the same stops whichever
+  way they're reached: every multiple of `resize-step`, on its closest
+  line, and every k/n for n up to 7 (`keyResizeFractions`), exact, so n
+  equal columns or rows (1/2 … 1/7) are always reachable. 210 = 2·3·5·7
+  holds all of those as lines but the quarters; a grid stop within half a
+  line of a fraction gives way to it. A lone column shrinking from full
+  width goes to the last line below `fillThreshold`. Earlier readings were
+  wrong: 210 points per cell moved every press at least 210pt; stepping
+  from wherever the size was, on a grid of the whole screen with the gaps
+  in it, never made two columns equal.
+  **A mouse resize never snaps**: the edge follows the cursor.
   - **Into another column of the same workspace** (a lone window's
     `stacking-move` merge, a drag into another column) the window's row
     **meets the column halfway** (`halfwayRowShare`, `keepSlotShare`): its

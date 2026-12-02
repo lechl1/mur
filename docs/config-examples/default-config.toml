@@ -41,6 +41,14 @@ minimum-window-width = 380
 # a column's width or a row's height, in percent of the screen (1-50)
 resize-step = 5
 
+# mur: a key resize moves a column's width or a row's height to the next
+# stop: every multiple of resize-step, on the closest line of a grid that
+# divides the room the windows share (gaps left out) into
+# resize-grid-divisions parts across and down, and every split from 1/2 to
+# 1/7. A mouse resize never snaps. resize-grid-divisions = 0 turns it off
+resize-snap-to-grid = true
+resize-grid-divisions = 210
+
 # See: https://nikitabobko.github.io/AeroSpace/guide#layouts
 # The 'accordion-padding' specifies the size of accordion padding
 # You can set 0 to disable the padding feature

@@ -110,6 +110,7 @@ struct StackingResizeCommand: Command {
                 signum: signum,
                 step: StackingResize.keyStep(config.resizeStep),
                 axis: laneAxis(of: workspace),
+                divisions: StackingResize.keyGridDivisions,
             )
         } else {
             StackingResize.resizeSlot(
@@ -118,6 +119,7 @@ struct StackingResizeCommand: Command {
                 slot: current.slot0,
                 signum: signum,
                 step: StackingResize.keyStep(config.resizeStep),
+                divisions: StackingResize.keyGridDivisions,
             )
         }
         // These are the sizes the user wants for this shape.
@@ -145,6 +147,53 @@ extension StackingResize {
     /// `resize-step` percent: clamped to 1…50 so a bad value still resizes.
     static func keyStep(_ percent: Int) -> CGFloat {
         CGFloat(min(50, max(1, percent))) / 100
+    }
+
+    /// How many parts the key-resize grid divides the room windows get on
+    /// each axis into, from the config: nil when `resize-snap-to-grid` is
+    /// off or `resize-grid-divisions` isn't positive.
+    @MainActor static var keyGridDivisions: Int? {
+        config.resizeSnapToGrid && config.resizeGridDivisions > 0 ? config.resizeGridDivisions : nil
+    }
+
+    /// The splits a key resize always stops at: k/n for every n up to 7,
+    /// so n equal columns or rows (1/2 … 1/7) and their complements are
+    /// reachable. Exact, on the grid or not: 210 parts hold all but the
+    /// quarters.
+    static let keyResizeFractions: [CGFloat] = {
+        var fractions: Set<Double> = []
+        for n in 2 ... 7 { for k in 1 ..< n { fractions.insert(Double(k) / Double(n)) } }
+        return fractions.sorted().map { CGFloat($0) }
+    }()
+
+    /// The stops of a key resize on a grid of `divisions` parts of the room
+    /// the windows share (gaps left out): every multiple of `step`, on its
+    /// closest line, and `keyResizeFractions`. A grid stop within half a
+    /// line of a fraction gives way to the fraction.
+    static func keyResizeStops(step: CGFloat, divisions: Int) -> [CGFloat] {
+        let cell = 1 / CGFloat(divisions)
+        var stops = keyResizeFractions
+        var k: CGFloat = 1
+        while k * step < 1 - 1e-9 {
+            let line = (k * step / cell).rounded() * cell
+            if line > 0, line < 1, !stops.contains(where: { abs($0 - line) < cell / 2 }) { stops.append(line) }
+            k += 1
+        }
+        return stops.sorted()
+    }
+
+    /// Where one key press takes a size `current`, a fraction of the room
+    /// the windows share on that axis: the next stop in the press's
+    /// direction (`keyResizeStops`), so the stops are the same whichever way
+    /// they're reached. Past the last stop, the plain step (the callers
+    /// clamp it). No grid gives the plain step.
+    static func gridStep(from current: CGFloat, signum: Int, step: CGFloat, divisions: Int?) -> CGFloat {
+        let plain = current + CGFloat(signum) * step
+        guard let divisions, divisions > 0, signum != 0, step > 0 else { return plain }
+        let stops = keyResizeStops(step: step, divisions: divisions)
+        let eps: CGFloat = 1e-6
+        let next = signum > 0 ? stops.first { $0 > current + eps } : stops.last { $0 < current - eps }
+        return next ?? plain
     }
 
     /// Discrete ladder of fractions the resize snaps to. Symmetric
@@ -236,6 +285,7 @@ extension StackingResize {
         signum: Int,
         step: CGFloat = 0.1,
         axis: (full: CGFloat, innerGap: CGFloat)? = nil,
+        divisions: Int? = nil,
     ) {
         let used = layout.usedLanes
         guard lane >= 0, lane < layout.shape.lanes, let idx = used.firstIndex(of: lane) else { return }
@@ -245,7 +295,7 @@ extension StackingResize {
         let screen = axis.flatMap { onScreen(layout, used: used, laneAxisFull: $0.full, innerGap: $0.innerGap) }
         let usedTotal = used.reduce(0.0) { $0 + weights[$1] }
         let cur = screen?.widths[idx] ?? weights[lane] / StackingLayout.renderedTotal(usedTotal)
-        var next = cur + CGFloat(signum) * step
+        var next = gridStep(from: cur, signum: signum, step: step, divisions: divisions)
         if used.count == 1 {
             next = max(0.1, min(1.0, next))
             // Anything from `fillThreshold` up renders full width: a lone
@@ -253,6 +303,11 @@ extension StackingResize {
             // presses would change nothing on screen.
             if signum < 0, next >= StackingLayout.fillThreshold {
                 next = StackingLayout.fillThreshold - step / 2
+                // On the grid: its last line below the threshold.
+                if let divisions, divisions > 0 {
+                    let cell = 1 / CGFloat(divisions)
+                    next = max(cell, ((StackingLayout.fillThreshold - 1e-6) / cell).rounded(.down) * cell)
+                }
             }
         }
         let shares = sharesOfOthers(layout, lanes: lane ... lane, used: used, weights: before, screen: screen)
@@ -291,6 +346,7 @@ extension StackingResize {
         slot: Int,
         signum: Int,
         step: CGFloat? = nil,
+        divisions: Int? = nil,
     ) {
         guard 0 <= lane, lane < layout.shape.lanes else { return }
         let slots = layout.slotCount(in: lane)
@@ -302,7 +358,8 @@ extension StackingResize {
         let w = weights[slot]
         guard w > 0 else { return }
         let f = w / total
-        let target = step.map { f + CGFloat(signum) * $0 } ?? stepLadder(from: f, signum: signum)
+        let target = step.map { gridStep(from: f, signum: signum, step: $0, divisions: divisions) }
+            ?? stepLadder(from: f, signum: signum)
         guard target != f else { return }
         setSlotFraction(&weights, slots: slot ... slot, fraction: target)
         if weights.contains(where: { $0 <= 0 }) { return }
