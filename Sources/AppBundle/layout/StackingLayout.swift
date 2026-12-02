@@ -109,8 +109,11 @@ final class StackingLayout {
     /// Default weight is 1.0. Mutated by mouse-resize along the slot axis.
     private var slotWeights: [Int: [CGFloat]] = [:]
 
-    init(shape: LayoutShape = .landscapeDefault) {
+    /// `sizeLimits`: every workspace shares `windowSizeLimits`; a layout
+    /// made on its own (a test) gets a store of its own.
+    init(shape: LayoutShape = .landscapeDefault, sizeLimits: WindowSizeLimits = WindowSizeLimits()) {
         self.shape = shape
+        self.sizeLimits = sizeLimits
     }
 
     var isEmpty: Bool { placements.isEmpty }
@@ -768,27 +771,22 @@ final class StackingLayout {
     private var _laneWeights: [CGFloat]?
 
     /// mur — the smallest size each window has been seen to accept, in
-    /// points (an app like Spotify refuses to go narrower than ~800px).
-    /// Learned from the post-layout fill check, only ever raised. Stored as
-    /// a full size so it survives an orientation change: the lane-axis
-    /// component is what `laneExtents` honours.
-    private(set) var minimumSizes: [WindowId: CGSize] = [:]
+    /// points (an app like Spotify refuses to go narrower than ~800px), and
+    /// the largest it has been seen to take: handed a taller row, it stayed
+    /// shorter. Learned from the post-layout fill check. The lane-axis
+    /// component of a minimum is what `laneExtents` honours, the slot-axis
+    /// one of both what `slotExtents` does. Kept per window, not per
+    /// workspace (`WindowSizeLimits`): a moved window keeps them.
+    let sizeLimits: WindowSizeLimits
+    var minimumSizes: [WindowId: CGSize] { sizeLimits.minimumSizes }
+    var maximumSizes: [WindowId: CGSize] { sizeLimits.maximumSizes }
 
     func raiseMinimumSize(_ windowId: WindowId, to size: CGSize) {
-        let old = minimumSizes[windowId] ?? .zero
-        minimumSizes[windowId] = CGSize(width: max(old.width, size.width), height: max(old.height, size.height))
+        sizeLimits.raiseMinimumSize(windowId, to: size)
     }
 
-    /// mur — the largest size each window has been seen to take, in points:
-    /// handed a taller row, it stayed shorter (an app with a maximum height,
-    /// or one that ignores resizes). `.infinity` where nothing is known.
-    /// Learned from the post-layout fill check, only ever lowered. The
-    /// slot-axis component is what `slotExtents` honours.
-    private(set) var maximumSizes: [WindowId: CGSize] = [:]
-
     func lowerMaximumSize(_ windowId: WindowId, to size: CGSize) {
-        let old = maximumSizes[windowId] ?? CGSize(width: CGFloat.infinity, height: .infinity)
-        maximumSizes[windowId] = CGSize(width: min(old.width, size.width), height: min(old.height, size.height))
+        sizeLimits.lowerMaximumSize(windowId, to: size)
     }
 
     func laneWeight(lane: Int) -> CGFloat {
