@@ -245,7 +245,12 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   keeps the cell it was mounted in and is only *remembered* by title.
 - **Only the user floats a window.** A window floats only if it was floated
   through mur — `layout floating` (also from `on-window-detected`) or
-  `stacking-float` — and recorded in `explicitlyFloatingWindowIds`.
+  `stacking-float` — and recorded in `explicitlyFloatingWindowIds`. Such a
+  window is never mounted into the grid (`tryRegisterInStackingLayout`),
+  and every layout pass takes it back out of a cell any other path gave it
+  (`pruneStackingLayout`). `on-window-detected` runs before the
+  registration mount, and the registration mount, then the restore, put a
+  System Settings window its rule had just floated back in a cell.
   `layout tiling` and `stacking-place` take it back out. mur never floats on
   its own judgement: there is no float-by-default app list, no dialog float,
   and no "non-resizable" auto-float — that one measured a window once,

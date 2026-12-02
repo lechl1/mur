@@ -57,6 +57,10 @@ func terminalLaneFraction(for monitor: Monitor) -> CGFloat {
 func tryRegisterInStackingLayout(_ window: Window) {
     guard config.experimentalStackingLayout else { return }
     guard let workspace = window.nodeWorkspace else { return }
+    // mur — a window floated before it reached the grid stays floating:
+    // `on-window-detected` runs `layout floating` at registration, before
+    // this mount, which used to put it in a cell and tile it again.
+    guard !explicitlyFloatingWindowIds.contains(window.windowId) else { return }
 
     // Don't stacking-place macOS-managed special windows. They keep AeroSpace's
     // existing handling via the shim containers.

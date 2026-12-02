@@ -44,4 +44,33 @@ final class ExplicitFloatingTest: XCTestCase {
         tileWindowsNotExplicitlyFloating()
         XCTAssertTrue(window.isFloating)
     }
+
+    func testAWindowFloatedByOnWindowDetectedIsNotMountedAfterwards() async throws {
+        // Registration runs `on-window-detected` (here: `layout floating`)
+        // first, then mounts the window into the grid.
+        let a = Workspace.get(byName: "a")
+        let window = TestWindow.new(id: 1, parent: a.rootTilingContainer)
+        _ = window.focusWindow()
+
+        try await LayoutCommand(args: LayoutCmdArgs(rawArgs: [], toggleBetween: [.floating])).run(.defaultEnv, .emptyStdin)
+        tryRegisterInStackingLayout(window)
+
+        XCTAssertTrue(window.isFloating)
+        XCTAssertNil(a.stackingLayout.placements[1])
+    }
+
+    func testAnExplicitFloatPutBackInTheGridByAnotherPathFloatsAgain() async throws {
+        // The restore (or any other placement) re-places a window whose
+        // `on-window-detected` rule floated it.
+        let a = Workspace.get(byName: "a")
+        let window = TestWindow.new(id: 1, parent: a)
+        explicitlyFloatingWindowIds.insert(1)
+        a.stackingLayout.place(1, at: .soleSlot(lane: 0))
+        window.bind(to: a.rootTilingContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
+
+        try await a.layoutWorkspace()
+
+        XCTAssertTrue(window.isFloating)
+        XCTAssertNil(a.stackingLayout.placements[1])
+    }
 }

@@ -41,6 +41,12 @@ extension Workspace {
             }
             if window.nodeWorkspace !== self {
                 _ = stackingLayout.remove(windowId)
+            } else if explicitlyFloatingWindowIds.contains(windowId) {
+                // A float the user asked for (`on-window-detected`, `layout
+                // floating`) wins over every path that put it in a cell:
+                // the restore re-placed a window its rule had just floated.
+                _ = stackingLayout.remove(windowId)
+                if !window.isFloating { window.bindAsFloatingWindow(to: self) }
             } else if window.layoutReason != .standard {
                 stackingLayout.park(windowId)
             }
