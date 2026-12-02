@@ -59,7 +59,7 @@ final class LayoutLaunch {
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(Self.windowTimeout * 1_000_000_000))
             guard let self, self.waiting[app]?.generation == gen else { return }
-            fputs("mur open-layout: no \(app) window appeared for column \(cell.column + 1) row \(cell.row + 1); giving up on it\n", stderr)
+            unsafe fputs("mur open-layout: no \(app) window appeared for column \(cell.column + 1) row \(cell.row + 1); giving up on it\n", stderr)
             self.launchNext(app)
         }
     }
@@ -120,7 +120,7 @@ private func runLaunchCommand(_ command: String, in directory: String) {
     do {
         try process.run()
     } catch {
-        fputs("mur open-layout: can't run \(command): \(error)\n", stderr)
+        unsafe fputs("mur open-layout: can't run \(command): \(error)\n", stderr)
     }
 }
 
@@ -237,7 +237,7 @@ private func browserWindowUrls(_ appId: String) async -> [(title: String, url: S
         killer.cancel()
         if process.terminationStatus != 0 {
             // Most likely Automation access (System Settings → Privacy & Security → Automation).
-            fputs("mur save-layout: can't read \(appId)'s URLs: \(String(decoding: errors, as: UTF8.self))\n", stderr)
+            unsafe fputs("mur save-layout: can't read \(appId)'s URLs: \(String(decoding: errors, as: UTF8.self))\n", stderr)
         }
         return String(decoding: data, as: UTF8.self).split(separator: "\n").compactMap { line in
             let parts = line.split(separator: "\t", maxSplits: 1).map(String.init)

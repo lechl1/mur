@@ -252,7 +252,7 @@ func relaunchMissingTerminalSessions() {
         openCwds.formUnion(await openTerminalCwds())
         let openTitles = await openTerminalTitles()
         let running = await claudeCwds()
-        fputs("mur session-restore: open=\(openCwds.sorted()) titles=\(openTitles.sorted()) claude=\(running.sorted()) saved=\(terminalSessionStore.all.map(\.cwd).sorted())\n", stderr)
+        unsafe fputs("mur session-restore: open=\(openCwds.sorted()) titles=\(openTitles.sorted()) claude=\(running.sorted()) saved=\(terminalSessionStore.all.map(\.cwd).sorted())\n", stderr)
         relaunch(sessions: terminalSessionStore.byCwd, openTitles: openTitles, openCwdCounts: await openTerminalCwdCounts())
     }
 }
@@ -272,7 +272,7 @@ private func relaunch(sessions byCwd: [String: [TerminalSession]], openTitles: S
     for cwd in byCwd.keys.sorted() where FileManager.default.fileExists(atPath: cwd) {
         let sessions = byCwd[cwd] ?? []
         func spawn(_ session: TerminalSession) {
-            fputs("mur session-restore: relaunching \(session.cwd) (\(session.kind)\(session.claudeSessionId.map { " " + $0 } ?? ""))\n", stderr)
+            unsafe fputs("mur session-restore: relaunching \(session.cwd) (\(session.kind)\(session.claudeSessionId.map { " " + $0 } ?? ""))\n", stderr)
             spawnTerminalSession(session)
         }
         let claudeRunsHere = running.contains { $0.cwd == cwd }

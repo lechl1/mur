@@ -42,11 +42,11 @@ func isLoginBurstLaunch(app: Date?, login: Date?) -> Bool {
     var newest: Date?
     setutxent()
     defer { endutxent() }
-    while let entry = getutxent() {
-        guard entry.pointee.ut_type == USER_PROCESS,
-              cString(entry.pointee.ut_line) == "console",
-              cString(entry.pointee.ut_user) == user else { continue }
-        let tv = entry.pointee.ut_tv
+    while let entry = unsafe getutxent() {
+        guard unsafe entry.pointee.ut_type == USER_PROCESS,
+              unsafe cString(entry.pointee.ut_line) == "console",
+              unsafe cString(entry.pointee.ut_user) == user else { continue }
+        let tv = unsafe entry.pointee.ut_tv
         let date = Date(timeIntervalSince1970: TimeInterval(tv.tv_sec) + TimeInterval(tv.tv_usec) / 1_000_000)
         if newest.map({ date > $0 }) ?? true { newest = date }
     }
@@ -55,7 +55,7 @@ func isLoginBurstLaunch(app: Date?, login: Date?) -> Bool {
 
 /// A fixed-size C char array (utmpx field) as a String.
 private func cString<T>(_ tuple: T) -> String {
-    withUnsafeBytes(of: tuple) { raw in
-        String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+    unsafe withUnsafeBytes(of: tuple) { raw in
+        unsafe String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
     }
 }

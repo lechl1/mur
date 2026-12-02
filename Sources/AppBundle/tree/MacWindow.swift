@@ -61,7 +61,7 @@ final class MacWindow: Window {
         // wrong workspace" reports: asking mur afterwards can't tell.
         if !isStartup {
             let count = isNewInstance ? ", new window (\(appInstanceCounts.count(macApp.rawAppBundleId ?? "") + 1) open)" : ""
-            fputs("mur: \(Date.now.formatted(.iso8601)) window \(windowId) (\(macApp.rawAppBundleId ?? "?")) opened on \(workspace.name): \(why)\(count)\n", stderr)
+            unsafe fputs("mur: \(Date.now.formatted(.iso8601)) window \(windowId) (\(macApp.rawAppBundleId ?? "?")) opened on \(workspace.name): \(why)\(count)\n", stderr)
         }
         let data = try await unbindAndGetBindingDataForNewWindow(windowId, macApp, workspace, window: nil)
 

@@ -78,7 +78,7 @@ struct LayoutTemplate: Codable, Equatable {
         return out.joined(separator: "\n") + "\n"
     }
 
-    private static func number(_ x: Double) -> String { String(format: "%.3f", x) }
+    private static func number(_ x: Double) -> String { unsafe String(format: "%.3f", x) }
 
     /// A TOML string that reads like the shell command it holds: a literal
     /// '…' string, or '''…''' when the command has single quotes itself
@@ -101,7 +101,7 @@ struct LayoutTemplate: Codable, Equatable {
                 case "\r": escaped += "\\r"
                 default:
                     if ch.value < 0x20 || ch.value == 0x7F {
-                        escaped += String(format: "\\u%04X", ch.value)
+                        unsafe escaped += String(format: "\\u%04X", ch.value)
                     } else {
                         escaped.unicodeScalars.append(ch)
                     }

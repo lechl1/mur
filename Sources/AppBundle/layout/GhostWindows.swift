@@ -58,7 +58,7 @@ func updateGhostWindows() {
 @MainActor
 func applyGhostWindows(_ ghosts: Set<WindowId>) {
     for windowId in ghostWindowIds.subtracting(ghosts) {
-        fputs("mur: \(Date.now.formatted(.iso8601)) window \(windowId) (\(Window.get(byId: windowId)?.app.name ?? "?")) is drawn again; it goes back to its tile\n", stderr)
+        unsafe fputs("mur: \(Date.now.formatted(.iso8601)) window \(windowId) (\(Window.get(byId: windowId)?.app.name ?? "?")) is drawn again; it goes back to its tile\n", stderr)
     }
     ghostWindowIds = ghostWindowIds.intersection(ghosts)
     for workspace in Workspace.all {
@@ -67,7 +67,7 @@ func applyGhostWindows(_ ghosts: Set<WindowId>) {
             workspace.stackingLayout.park(windowId)
             _ = window.bindAsFloatingWindow(to: workspace)
             ghostWindowIds.insert(windowId)
-            fputs("mur: \(Date.now.formatted(.iso8601)) window \(windowId) (\(window.app.name ?? "?")) can't be seen; took it out of its tile\n", stderr)
+            unsafe fputs("mur: \(Date.now.formatted(.iso8601)) window \(windowId) (\(window.app.name ?? "?")) can't be seen; took it out of its tile\n", stderr)
         }
     }
 }

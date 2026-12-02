@@ -16,10 +16,10 @@ func redirectStderrIfDiscarded(to url: URL = FileManager.default.homeDirectoryFo
 {
     var err = stat()
     var null = stat()
-    guard fstat(STDERR_FILENO, &err) == 0, stat("/dev/null", &null) == 0,
+    guard unsafe fstat(STDERR_FILENO, &err) == 0, unsafe stat("/dev/null", &null) == 0,
           isDiscarded(err, null: null) else { return }
     rotateLogIfLarge(url, limit: daemonLogLimit)
-    let fd = open(url.path, O_WRONLY | O_APPEND | O_CREAT, 0o644)
+    let fd = unsafe open(url.path, O_WRONLY | O_APPEND | O_CREAT, 0o644)
     guard fd >= 0 else { return }
     dup2(fd, STDERR_FILENO)
     close(fd)

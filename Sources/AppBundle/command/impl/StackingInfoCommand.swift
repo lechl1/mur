@@ -43,10 +43,10 @@ struct StackingInfoCommand: Command {
         let usedWeights = layout.usedLanes.map { layout.laneWeight(lane: $0) }
         let totalWeight = usedWeights.reduce(0, +)
         let regime = totalWeight <= 1 ? "centered" : "fill"
-        io.out("lane-weights: [" + usedWeights.map { String(format: "%.3f", $0) }.joined(separator: ", ") + "]" +
+        unsafe io.out("lane-weights: [" + usedWeights.map { unsafe String(format: "%.3f", $0) }.joined(separator: ", ") + "]" +
             String(format: " total=%.3f", totalWeight) + " (\(regime))")
-        io.out(String(format: "monitor-rect: x=%.0f y=%.0f w=%.0f h=%.0f (inner-gap %.0f)",
-                      monitorRect.topLeftX, monitorRect.topLeftY, monitorRect.width, monitorRect.height, slotGap))
+        unsafe io.out(String(format: "monitor-rect: x=%.0f y=%.0f w=%.0f h=%.0f (inner-gap %.0f)",
+                             monitorRect.topLeftX, monitorRect.topLeftY, monitorRect.width, monitorRect.height, slotGap))
         io.out("placements: \(layout.placements.count) (zOrder back→front)")
 
         for windowId in layout.zOrder {
@@ -58,10 +58,10 @@ struct StackingInfoCommand: Command {
             var weights: [String] = []
             for s in 0 ..< slots {
                 let w = layout.slotWeight(lane: span.lane0, slot: s)
-                weights.append(String(format: "%.2f", w))
+                unsafe weights.append(String(format: "%.2f", w))
             }
             let weightsStr = "[" + weights.joined(separator: ", ") + "]"
-            let cellStr = cell.map { String(format: " cell=(x=%.0f w=%.0f)", $0.topLeftX, $0.width) } ?? ""
+            let cellStr = cell.map { unsafe String(format: " cell=(x=%.0f w=%.0f)", $0.topLeftX, $0.width) } ?? ""
             io.out("  [\(windowId)] lane0=\(span.lane0) lane1=\(span.lane1) slot0=\(span.slot0) slot1=\(span.slot1) weight=\(weightsStr)\(cellStr) (\(appName))")
         }
         return .succ

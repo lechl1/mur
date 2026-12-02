@@ -83,8 +83,8 @@ func runHeavyCompleteRefreshSession(
     layoutWorkspaces shouldLayoutWorkspaces: Bool = true,
     optimisticallyPreLayoutWorkspaces: Bool = false,
 ) async {
-    let state = signposter.beginInterval(#function, "event: \(event) axTaskLocalAppThreadToken: \(axTaskLocalAppThreadToken?.idForDebug)")
-    defer { signposter.endInterval(#function, state) }
+    let state = unsafe signposter.beginInterval(#function, "event: \(event) axTaskLocalAppThreadToken: \(axTaskLocalAppThreadToken?.idForDebug)")
+    defer { unsafe signposter.endInterval(#function, state) }
     if !TrayMenuModel.shared.isEnabled { return }
     let res = await Result {
         try await $refreshSessionEvent.withValue(event) {
@@ -128,8 +128,8 @@ func runLightSession<T>(
     _: RunSessionGuard,
     body: @MainActor () async throws -> T,
 ) async throws -> T {
-    let state = signposter.beginInterval(#function, "event: \(event) axTaskLocalAppThreadToken: \(axTaskLocalAppThreadToken?.idForDebug)")
-    defer { signposter.endInterval(#function, state) }
+    let state = unsafe signposter.beginInterval(#function, "event: \(event) axTaskLocalAppThreadToken: \(axTaskLocalAppThreadToken?.idForDebug)")
+    defer { unsafe signposter.endInterval(#function, state) }
     activeRefreshTask?.cancel() // Give priority to runSession
     activeRefreshTask = nil
     // mur — the cancelled refresh must not run its own follow-up, and must
@@ -249,7 +249,7 @@ func reclaimOrphanedWindows(_ windows: [Window] = MacWindow.allWindows) {
         } else {
             continue // minimized, fullscreen, a hidden app's or a popup: macOS has it
         }
-        fputs("mur: window \(window.windowId) (\(window.app.name ?? "?")) belonged to no workspace; took it back into \(home.name)\n", stderr)
+        unsafe fputs("mur: window \(window.windowId) (\(window.app.name ?? "?")) belonged to no workspace; took it back into \(home.name)\n", stderr)
         window.bind(to: home.rootTilingContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
         tryRegisterInStackingLayout(window)
     }
@@ -260,7 +260,7 @@ func refreshObs(_: AXObserver, element: AXUIElement, notif: CFString, _: UnsafeM
     var pid: pid_t = 0
     let isDestroy = notif == kAXUIElementDestroyedNotification as String
     let isCreate = notif == kAXWindowCreatedNotification as String
-    if isDestroy || isCreate { AXUIElementGetPid(element, &pid) }
+    if isDestroy || isCreate { unsafe AXUIElementGetPid(element, &pid) }
     Task { @MainActor in
         if !TrayMenuModel.shared.isEnabled { return }
         if isDestroy || isCreate, pid != 0 { await syncWindowsOfApp(pid: pid) }

@@ -79,15 +79,15 @@ private typealias LSCopyApplicationInformation = @convention(c) (Int32, CFTypeRe
 private let kLSDefaultSessionID: Int32 = -2
 
 private let launchServices: (create: LSASNCreateWithPid, copy: LSCopyApplicationInformation)? = {
-    guard let handle = dlopen("/System/Library/Frameworks/CoreServices.framework/CoreServices", RTLD_LAZY),
-          let create = dlsym(handle, "_LSASNCreateWithPid"),
-          let copy = dlsym(handle, "_LSCopyApplicationInformation")
+    guard let handle = unsafe dlopen("/System/Library/Frameworks/CoreServices.framework/CoreServices", RTLD_LAZY),
+          let create = unsafe dlsym(handle, "_LSASNCreateWithPid"),
+          let copy = unsafe dlsym(handle, "_LSCopyApplicationInformation")
     else { return nil }
-    return (unsafeBitCast(create, to: LSASNCreateWithPid.self), unsafeBitCast(copy, to: LSCopyApplicationInformation.self))
+    return unsafe (unsafeBitCast(create, to: LSASNCreateWithPid.self), unsafeBitCast(copy, to: LSCopyApplicationInformation.self))
 }()
 
 private func launchServicesHasParentApp(pid: pid_t) -> Bool? {
-    guard let launchServices, let asn = launchServices.create(nil, pid)?.takeRetainedValue() else { return nil }
-    guard let info = launchServices.copy(kLSDefaultSessionID, asn, nil)?.takeRetainedValue() as? [String: Any] else { return nil }
+    guard let launchServices = unsafe launchServices, let asn = unsafe launchServices.create(nil, pid)?.takeRetainedValue() else { return nil }
+    guard let info = unsafe launchServices.copy(kLSDefaultSessionID, asn, nil)?.takeRetainedValue() as? [String: Any] else { return nil }
     return info["LSParentASN"] != nil
 }

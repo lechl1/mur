@@ -90,7 +90,7 @@ func processArguments(_ pid: pid_t) -> [String]? {
     guard unsafe sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return nil }
     var buffer = [UInt8](repeating: 0, count: size)
     guard unsafe sysctl(&mib, 3, &buffer, &size, nil, 0) == 0 else { return nil }
-    let argc = Int(buffer.withUnsafeBytes { unsafe $0.load(as: Int32.self) })
+    let argc = unsafe Int(buffer.withUnsafeBytes { unsafe $0.load(as: Int32.self) })
     // argc, the executable path, NUL padding, then argv[0..<argc].
     let parts = buffer[MemoryLayout<Int32>.size ..< size].split(separator: 0, omittingEmptySubsequences: true)
     guard parts.count > argc else { return nil }

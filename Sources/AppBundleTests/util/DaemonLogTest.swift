@@ -7,13 +7,15 @@ import Testing
 struct DaemonLogTest {
     @Test func devNullIsDiscardedAFileIsNot() throws {
         var null = stat()
-        #expect(stat("/dev/null", &null) == 0)
+        let nullStat = unsafe stat("/dev/null", &null)
+        #expect(nullStat == 0)
         #expect(isDiscarded(null, null: null))
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("mur-log-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: url) }
         try Data("x".utf8).write(to: url)
         var file = stat()
-        #expect(stat(url.path, &file) == 0)
+        let fileStat = unsafe stat(url.path, &file)
+        #expect(fileStat == 0)
         #expect(!isDiscarded(file, null: null))
     }
 

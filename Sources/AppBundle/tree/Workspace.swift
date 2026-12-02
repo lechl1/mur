@@ -24,10 +24,17 @@ private func getStubWorkspace(forPoint point: CGPoint) -> Workspace {
     {
         return candidate
     }
-    return (1 ... Int.max).lazy
-        .map { Workspace.get(byName: String($0)) }
-        .first { $0.isEffectivelyEmpty && !$0.isVisible && !config.persistentWorkspaces.contains($0.name) && $0.forceAssignedMonitor == nil }
-        .orDie("Can't create empty workspace")
+    // A plain loop: the `(1 ... Int.max).lazy.map {}.first {}` chain it
+    // replaces took ~800ms to type-check.
+    for index: Int in 1 ... Int.max {
+        let workspace: Workspace = Workspace.get(byName: String(index))
+        if workspace.isEffectivelyEmpty && !workspace.isVisible && !config.persistentWorkspaces.contains(workspace.name) &&
+            workspace.forceAssignedMonitor == nil
+        {
+            return workspace
+        }
+    }
+    die("Can't create empty workspace")
 }
 
 final class Workspace: TreeNode, NonLeafTreeNodeObject, Hashable, Comparable {
