@@ -930,16 +930,15 @@ final class StackingLayout {
         setLaneWeights(weights)
     }
 
-    /// mur — A WINDOW MOVED INTO ANOTHER COLUMN KEEPS ITS HEIGHT, but takes
-    /// at most an equal share of it. `share` is its old slot-axis size as a
-    /// fraction of the column (row height in landscape, width in portrait).
-    /// The other rows keep their proportions and take the rest. The cap
-    /// stops a window that filled its old column on its own from squashing
-    /// its new column mates; the `1/16` floor matches `normalizeWeights`.
+    /// mur — gives the row at `slot` `share` of its column (row height in
+    /// landscape, width in portrait). The other rows keep their proportions
+    /// and take the rest, each at least the `1/16` floor of
+    /// `normalizeWeights`. A window moved into another column gets
+    /// `halfwayRowShare` of it.
     func keepSlotShare(_ share: CGFloat, lane: Int, slot: Int) {
         let n = slotCount(in: lane)
         guard n >= 2, slot >= 0, slot < n, share > 0 else { return }
-        let f = min(max(share, 1.0 / 16), 1 / CGFloat(n))
+        let f = min(max(share, 1.0 / 16), 1 - CGFloat(n - 1) / 16)
         var weights: [CGFloat] = (0 ..< n).map { slotWeight(lane: lane, slot: $0) }
         let othersTotal = weights.reduce(0, +) - weights[slot]
         guard othersTotal > 0 else { return }

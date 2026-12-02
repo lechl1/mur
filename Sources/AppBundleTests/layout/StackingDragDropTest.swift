@@ -52,7 +52,7 @@ final class StackingDragDropTest: XCTestCase {
         XCTAssertEqual(layout.laneWeight(lane: 2), 0.2, accuracy: 1e-9)
     }
 
-    func testDropIntoAnotherColumnKeepsTheRowHeightUpToAnEqualShare() {
+    func testDropIntoAnotherColumnMeetsTheColumnHalfway() {
         let a = Workspace.get(byName: "a")
         for id: UInt32 in 1 ... 6 { TestWindow.new(id: id, parent: a.rootTilingContainer) }
         let layout = a.stackingLayout
@@ -68,8 +68,8 @@ final class StackingDragDropTest: XCTestCase {
         assertEquals(span?.lane0, layout.placements[5]?.lane0)
         let lane = span?.lane0 ?? -1
         let weights = (0 ..< 3).map { layout.slotWeight(lane: lane, slot: $0) }
-        // A quarter of the column, as before — not the equal third.
-        XCTAssertEqual(weights[span?.slot0 ?? 0] / weights.reduce(0, +), 0.25, accuracy: 0.01)
+        // Halfway between the quarter it had and an equal third.
+        XCTAssertEqual(weights[span?.slot0 ?? 0] / weights.reduce(0, +), (0.25 + 1.0 / 3) / 2, accuracy: 0.01)
     }
 
     func testDropOnTheSameMonitorStaysInItsWorkspace() {

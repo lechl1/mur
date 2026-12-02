@@ -205,7 +205,7 @@ struct StackingMoveCommand: Command {
                     lane0: targetLane, lane1: targetLane,
                     slot0: insertAt, slot1: insertAt,
                 ))
-                // Its old height, at most an equal share of the column.
+                // Its row: halfway between its old height and an equal share.
                 keepRowHeight(of: window, in: workspace, sourceRect: focusedRect)
                 // The column meets it halfway, until it moves on.
                 restoreColumnLeft(by: window)

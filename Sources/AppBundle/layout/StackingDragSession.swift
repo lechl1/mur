@@ -53,7 +53,7 @@ func commitStackingDrop(_ session: StackingDragSession) {
         let joined = changesColumn ? columnAboutToBeJoined(lane: cell.lane, in: target, by: window) : nil
         let (lanesBefore, totalBefore) = (layout.usedLanes.count, layout.usedLaneTotal)
         layout.place(window.windowId, at: .single(lane: cell.lane, slot: cell.slot))
-        // Into another column: it keeps its height, at most an equal share,
+        // Into another column: its row meets the column halfway,
         // the column it left gets its old width back, and the one it joins
         // meets it halfway (`JoinedColumnMemory`).
         if changesColumn {

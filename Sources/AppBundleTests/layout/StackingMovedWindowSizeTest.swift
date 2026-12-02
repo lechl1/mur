@@ -4,7 +4,8 @@ import Common
 import Testing
 
 /// A moved window keeps its size: its own column at its old width on another
-/// workspace, its old row height (at most an equal share) in another column.
+/// workspace, a row height halfway between its old one and an equal share in
+/// another column.
 @Suite("StackingLayout moved-window size")
 struct StackingMovedWindowSizeTest {
     private let avail = Rect(topLeftX: 0, topLeftY: 0, width: 1000, height: 600)
@@ -125,11 +126,21 @@ struct StackingMovedWindowSizeTest {
         #expect(abs(w[0] - w[2]) < 1e-9)
     }
 
-    @Test func rowShareIsCappedAtAnEqualShare() {
+    @Test func rowShareLeavesTheOthersTheirFloor() {
         let l = StackingLayout(shape: .landscapeDefault)
         for s in 0 ..< 3 { l.place(WindowId(s), at: .single(lane: 0, slot: s)) }
         l.keepSlotShare(1.0, lane: 0, slot: 2)
         let w = (0 ..< 3).map { l.slotWeight(lane: 0, slot: $0) }
-        #expect(abs(w[2] / w.reduce(0, +) - 1.0 / 3) < 1e-9)
+        #expect(abs(w[2] / w.reduce(0, +) - (1 - 2.0 / 16)) < 1e-9)
+    }
+
+    @Test func aJoiningRowMeetsTheColumnHalfway() {
+        // A window that filled its old column joins a column of one row:
+        // halfway between all of it and half of it.
+        #expect(abs(halfwayRowShare(window: 1.0, rows: 2) - 0.75) < 1e-12)
+        // A short window joining two rows: halfway between 0.1 and a third.
+        #expect(abs(halfwayRowShare(window: 0.1, rows: 3) - (0.1 + 1.0 / 3) / 2) < 1e-12)
+        // Already an equal share: unchanged.
+        #expect(abs(halfwayRowShare(window: 0.5, rows: 2) - 0.5) < 1e-12)
     }
 }

@@ -158,9 +158,11 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   pass no step (`stacking-move`'s make-room shrink).
   - **Into another column of the same workspace** (a lone window's
     `stacking-move` merge, a drag into another column) the window's row
-    keeps its old height, **at most an equal share** (`keepSlotShare`), so
-    a window that filled its old column doesn't squash its new column
-    mates. Extracted into a new column, it keeps its rendered width and the
+    **meets the column halfway** (`halfwayRowShare`, `keepSlotShare`): its
+    height is halfway between the one it had and an equal share of the
+    column, so a window that filled its old column doesn't squash its new
+    column mates and a short one isn't blown up. It used to keep its old
+    height, at most an equal share. Extracted into a new column, it keeps its rendered width and the
     others shrink (`keepColumnWidth`).
   - **The column it joins meets it halfway, for now** (`JoinedColumnMemory`,
     `meetHalfway`): the column takes the width halfway between its own and

@@ -71,8 +71,9 @@ func keepColumnWidth(of window: Window, in workspace: Workspace, sourceRect: Rec
     layout.keepLaneWidth((landscape ? sourceRect.width : sourceRect.height) / axis, lane: span.lane0)
 }
 
-/// mur — a window moved into another column keeps the height it rendered at
-/// (width in portrait), at most an equal share — see `keepSlotShare`.
+/// mur — a window moved into another column meets it halfway: its row takes
+/// the height halfway between the one it rendered at and an equal share of
+/// the column (`halfwayRowShare`; widths in portrait).
 @MainActor
 func keepRowHeight(of window: Window, in workspace: Workspace, sourceRect: Rect?) {
     let layout = workspace.stackingLayout
@@ -81,7 +82,19 @@ func keepRowHeight(of window: Window, in workspace: Workspace, sourceRect: Rect?
     let landscape = layout.shape.orientation == .landscape
     let axis = landscape ? avail.height : avail.width
     guard axis > 0 else { return }
-    layout.keepSlotShare((landscape ? sourceRect.height : sourceRect.width) / axis, lane: span.lane0, slot: span.slot0)
+    let own = (landscape ? sourceRect.height : sourceRect.width) / axis
+    let rows = layout.slotCount(in: span.lane0)
+    layout.keepSlotShare(halfwayRowShare(window: own, rows: rows), lane: span.lane0, slot: span.slot0)
+}
+
+/// The share of a column a window joining it as one of `rows` rows takes:
+/// halfway between its own `window` share (the height it had, as a fraction
+/// of the column) and an equal share. A window that filled its old column
+/// doesn't squash its new mates, and a short one isn't blown up to an equal
+/// share.
+func halfwayRowShare(window: CGFloat, rows: Int) -> CGFloat {
+    guard rows >= 1 else { return window }
+    return (window + 1 / CGFloat(rows)) / 2
 }
 
 /// mur — A WINDOW MOVED BACK INTO A COLUMN OF ITS OWN GETS BACK THE SIZE IT
