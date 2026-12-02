@@ -800,8 +800,11 @@ the current implementation is the global `windowSystem`:
   deterministic, runs anywhere, the pipeline included); if that passes, it
   runs the real-OS suite with `MUR_REAL_SUITE=1`. That suite runs the same
   scenarios through `RealWindowSystem` and skips itself, saying why, unless
-  the machine is compatible: a GUI session whose test process is trusted
-  for Accessibility. A fake that no longer behaves like macOS fails it.
+  the machine is compatible: an unlocked GUI session whose test process
+  is trusted for Accessibility. Locked, the window server draws no new
+  window: every scenario failed, so it skips (and the daemon itself waits
+  for the unlock, `waitForScreenUnlock`, so a CLI that can't connect right
+  after an install on a locked Mac is that, not a crash). A fake that no longer behaves like macOS fails it.
 - **The real suite never touches the user's windows.** Its windows belong
   to `MurTestWindows` (an executable target), started per scenario from a
   temporary app bundle whose Info.plist says `LSBackgroundOnly`, and closed

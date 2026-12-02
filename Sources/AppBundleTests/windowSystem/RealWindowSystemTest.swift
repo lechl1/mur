@@ -63,6 +63,12 @@ enum RealMachine {
         guard let session = CGSessionCopyCurrentDictionary() as? [String: Any],
               session[kCGSessionOnConsoleKey as String] as? Bool == true
         else { return "no GUI session on the console" }
+        // Locked, the window server draws no new window and Accessibility
+        // waits on it: every scenario failed (13 issues), and the user's
+        // mur was waiting for the unlock too.
+        guard (session["CGSSessionScreenIsLocked"] as? NSNumber)?.boolValue != true else {
+            return "the screen is locked"
+        }
         guard AXIsProcessTrusted() else {
             return "this test process isn't trusted for Accessibility (System Settings → Privacy & Security → Accessibility, for the terminal running the tests)"
         }
