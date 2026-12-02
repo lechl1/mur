@@ -224,10 +224,18 @@ final class MacApp: AbstractApp {
         } == true
     }
 
+    /// mur — a window whose Accessibility element can't be found is a popup,
+    /// not a window. Brave destroys its link-hover bubble's element on every
+    /// hide and makes a new one on the next show, under the same window id:
+    /// asked in between, the element was gone, the type fell back to
+    /// `.window`, the window server hadn't listed the bubble yet either (so
+    /// the size check let it through) and it got a tile, several times a
+    /// second. A real window caught that way isn't lost: every refresh
+    /// tiles a popup that turns out to be a window (`validateStillPopups`).
     func getAxUiElementWindowType(_ windowId: UInt32, _ windowLevel: MacOsWindowLevel?) async throws -> AxUiElementWindowType {
         return try await withWindow(windowId) { [nsApp, axApp, appId] window, job in
             window.getWindowType(axApp: axApp.threadGuarded, appId, nsApp.activationPolicy, windowLevel)
-        } ?? .window
+        } ?? .popup
     }
 
     func isDialogHeuristic(_ windowId: UInt32, _ windowLevel: MacOsWindowLevel?) async throws -> Bool {

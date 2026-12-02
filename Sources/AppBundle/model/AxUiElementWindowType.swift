@@ -104,6 +104,13 @@ extension AxUiElementMock {
         _ activationPolicy: NSApplication.ActivationPolicy,
         _ windowLevel: MacOsWindowLevel?,
     ) -> Bool {
+        // mur — only an AXWindow is a window. A browser's link-hover URL
+        // bubble and a tooltip are windows to the window server but
+        // `AXHelpTag` to Accessibility (Brave, recorded live).
+        if let role = get(Ax.roleAttr), role != kAXWindowRole {
+            return false
+        }
+
         if windowLevel != .normalWindow &&
             // Slowly roll out windowLevel for applications for which we have the appropriate dumps
             (id == .slack || id == .chrome || id?.isFirefox == true || id == .braveBrowser || id == .screenstudio || id == .cleanshotx || id == .iterm2)

@@ -261,7 +261,15 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   by Accessibility or else the window server) registers as a popup and
   never gets a cell: a browser's link-hover URL bubble is a window of its
   own and used to take a column. Size is the only test, not how long the
-  window lives; `validateStillPopups` tiles it once it has grown. **In the grid ⇒ tiled in the tree**
+  window lives; `validateStillPopups` tiles it once it has grown. The
+  bubble had two more ways in, both shut: only an Accessibility `AXWindow`
+  is a window (the bubble and tooltips are `AXHelpTag`), and a window
+  whose Accessibility element can't be found is a popup
+  (`getAxUiElementWindowType`, which used to answer "window"). Brave
+  destroys the bubble's element on every hide and makes a new one under
+  the same window id on the next show; asked in between, the type said
+  "window", the window server hadn't listed it yet so its size was
+  unknown, and it got a tile several times a second. **In the grid ⇒ tiled in the tree**
   (`tileInTreeIfInGrid`, enforced on every layout): the inherited dialog
   heuristic floats a window that registers while it looks like a dialog
   (Spotify while hidden or launching), the grid mounted it anyway, and it

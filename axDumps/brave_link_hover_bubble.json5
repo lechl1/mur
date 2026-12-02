@@ -1,0 +1,27 @@
+// mur — Brave's link-hover URL bubble, recorded live (2026-12-02) with a
+// sampler, not AeroSpace's dump command: only the attributes the window
+// type heuristic reads. Role AXHelpTag, 22pt tall, no buttons. Its element
+// is destroyed on every hide and recreated on the next show.
+{
+  "AXRole" : "AXHelpTag",
+  "AXSubrole" : "AXUnknown",
+  "AXTitle" : "",
+  "AXFocused" : 0,
+  "AXMain" : 0,
+  "AXCloseButton" : null,
+  "AXFullScreenButton" : null,
+  "AXZoomButton" : null,
+  "AXMinimizeButton" : null,
+  "AXIdentifier" : null,
+  "Aero.AXApp" : {
+    "AXFocusedWindow" : "AXUIElement(AxWindowId=21531, title=\"Kreative innredningsideer og rimelige møbler - IKEA - Brave\", role=\"AXWindow\", subrole=\"AXStandardWindow\")",
+    "AXRole" : "AXApplication",
+    "AXTitle" : "Brave"
+  },
+  "Aero.App.appBundleId" : "com.brave.Browser",
+  "Aero.App.nsApp.activationPolicy" : "regular",
+  "Aero.AxUiElementWindowType" : "popup",
+  "Aero.AxUiElementWindowType_isDialogHeuristic" : true,
+  "Aero.axWindowId" : 28861,
+  "Aero.windowLevel" : "normalWindow"
+}
