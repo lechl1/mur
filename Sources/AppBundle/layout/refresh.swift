@@ -108,8 +108,12 @@ func runHeavyCompleteRefreshSession(
 
                 updateTrayText()
                 SecureInputPanel.shared.refresh()
-                try await normalizeLayoutReason()
-                updateGhostWindows()
+                // mur — one window-server list for both, taken after the
+                // apps were asked (`windowLevelCache.swift`).
+                try await $windowServerListOfRefresh.withValue(WindowServerListOfRefresh()) {
+                    try await normalizeLayoutReason()
+                    updateGhostWindows()
+                }
                 tileWindowsNotExplicitlyFloating()
                 if shouldLayoutWorkspaces { try await layoutWorkspaces() }
             }

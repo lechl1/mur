@@ -431,6 +431,19 @@ loop alive, and both were learned from bugs that looked like layout bugs:
   cancel the session before it, so the neighbouring columns and rows were
   laid out only when the cursor paused.
 
+- **One window-server list per refresh** (`windowLevelCache.swift`).
+  After a full refresh has asked the apps, its popup check
+  (`validateStillPopups`, a window level per popup) and its ghost check
+  (`updateGhostWindows`) share one `CGWindowListCopyWindowInfo` of every
+  window (`WindowServerListOfRefresh`, a task-local), and a window the
+  list has no level for isn't asked about again in that refresh. The level
+  cache is filled from the list of EVERY window, so a minimized or hidden
+  popup has its level. It used to be rebuilt from the on-screen windows on
+  every miss, so each off-screen popup rebuilt it on every refresh, and the
+  ghost check listed every window again. Outside that scope (registration,
+  the new-window fast path) each call asks afresh: the window server lists
+  a new window late.
+
 Symptom to recognise: mur ignores a window closing or a dragged window,
 and then **any CLI command fixes it instantly** — because a command runs a
 non-cancellable light session. That is never a layout bug; the layout code

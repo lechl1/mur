@@ -111,6 +111,7 @@ final class FakeWindowSystem: WindowSystem, @unchecked Sendable {
         var windowOrder: [UInt32] = []
         var observers: [UUID: Observer] = [:]
         var pending: [(handler: @Sendable (AxEvent) -> Void, event: AxEvent)] = []
+        var windowServerListCount = 0
         let isTrusted = true
         let frontmostAppBundleId: String? = nil
         let screensHaveSeparateSpaces = true
@@ -122,6 +123,10 @@ final class FakeWindowSystem: WindowSystem, @unchecked Sendable {
 
     /// Forget every app, window and observer.
     func reset() { state.withLockUnchecked { $0 = State() } }
+
+    /// How many times the window server's list was asked for (any scope).
+    /// Each is a `CGWindowListCopyWindowInfo` call in the real system.
+    var windowServerListCount: Int { state.withLockUnchecked { $0.windowServerListCount } }
 
     // MARK: The world: what apps, users and macOS do
 
@@ -261,7 +266,8 @@ final class FakeWindowSystem: WindowSystem, @unchecked Sendable {
 
     func windowServerWindows(_ scope: WindowServerScope) -> [WindowServerWindow]? {
         state.withLockUnchecked { state in
-            state.windowOrder.compactMap { id -> WindowServerWindow? in
+            state.windowServerListCount += 1
+            return state.windowOrder.compactMap { id -> WindowServerWindow? in
                 guard let window = state.windows[id], window.isListedByWindowServer, window.drawing != .unlisted else { return nil }
                 let isOnScreen = !window.isMinimized && state.apps[window.pid]?.isHidden != true
                 switch scope {
