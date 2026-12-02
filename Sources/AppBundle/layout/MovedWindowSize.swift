@@ -22,6 +22,14 @@ func laneAxis(of workspace: Workspace) -> (full: CGFloat, innerGap: CGFloat) {
     return (full, gridInnerGap(workspace))
 }
 
+/// The length of `workspace`'s slot axis (height in landscape, width in
+/// portrait): the extent a column's rows share.
+@MainActor
+func slotAxis(of workspace: Workspace) -> CGFloat {
+    let avail = workspace.workspaceMonitor.visibleRectPaddedByOuterGaps
+    return workspace.stackingLayout.shape.orientation == .landscape ? avail.height : avail.width
+}
+
 /// Where `window` renders in `workspace`'s grid; nil when it has no cell.
 /// Read from the grid, not `lastAppliedLayoutPhysicalRect`, which a mouse
 /// drag clears.

@@ -62,6 +62,7 @@ struct StackingResizeLaneCommand: Command {
             signum: args.delta.val.signum,
             step: StackingResize.keyStep(config.resizeStep),
             axis: laneAxis(of: workspace),
+            grid: StackingResize.keyGrid,
         )
         preferredSizeStore.learn(layout) // the sizes the user wants for this shape
         // The window doesn't move; the HUD re-reads the lane weights.

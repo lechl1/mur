@@ -108,6 +108,16 @@ struct Config: ConvenienceCopyable {
     /// percent of the screen axis (`StackingResize.keyStep`, clamped to 1…50).
     var resizeStep: Int = 5
 
+    /// mur — a key press of `stacking-resize` / `stacking-resize-lane`
+    /// lands the column's width or the row's height on the next multiple of
+    /// `resizeGridSize` points in its direction (`StackingResize.gridStep`).
+    /// A mouse resize never snaps.
+    var resizeSnapToGrid: Bool = true
+
+    /// mur — the grid key resizes snap to, in points (`resizeSnapToGrid`).
+    /// 0 turns snapping off.
+    var resizeGridSize: Int = 210
+
     /// mur — when true (the mur default), on startup mur RELAUNCHES terminal
     /// sessions (Ghostty) whose window is no longer open, in their saved
     /// working directory, resuming `claude` for sessions that were running

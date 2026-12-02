@@ -134,6 +134,8 @@ private let configParser: [String: any ParserProtocol<Config>] = [
     "minimum-window-width": Parser(\.minimumWindowWidth, parseInt),
 
     "resize-step": Parser(\.resizeStep, parseInt),
+    "resize-snap-to-grid": Parser(\.resizeSnapToGrid, parseBool),
+    "resize-grid-size": Parser(\.resizeGridSize, parseInt),
 
     // Deprecated
     "non-empty-workspaces-root-containers-layout-on-startup": Parser(\._nonEmptyWorkspacesRootContainersLayoutOnStartup, parseStartupRootContainerLayout),
