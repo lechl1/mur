@@ -837,26 +837,33 @@ func persistWindowStateBeforeQuit() async {
     await persistWindowStateNow()
 }
 
-/// The sweep itself. A cancelled task reads every title as "", so it gives
-/// up before saving anything once cancelled (quitting may still cancel).
+/// The sweep itself. Every title and cwd is read ONCE, each app bounded by
+/// `readDeadline` (`takeWindowStateSnapshot`), so a hung app can't hold the
+/// sweep, nor quitting, which waits for it. A cancelled task reads every
+/// title as "", so it gives up before saving anything once cancelled
+/// (quitting may still cancel). The stores are parameters for the tests.
 @MainActor
-func persistWindowStateNow() async {
+func persistWindowStateNow(
+    memory: WindowMemory = windowMemory,
+    arrangement: ArrangementStore = arrangementStore,
+    terminals: TerminalSessionStore = terminalSessionStore,
+    readDeadline: UInt64 = saveSweepAppDeadline,
+) async {
+    let windows = Workspace.all.flatMap { ws in ws.stackingLayout.placements.keys.compactMap { Window.get(byId: $0) } }
+    let snapshot = await takeWindowStateSnapshot(windows, deadline: readDeadline)
+    if Task.isCancelled { return }
     for workspace in Workspace.all {
         let layout = workspace.stackingLayout
         for (windowId, span) in layout.placements {
-            guard let window = Window.get(byId: windowId) else { continue }
-            let title = (try? await window.title) ?? ""
-            if !title.isEmpty, Window.get(byId: windowId) != nil { lastKnownWindowTitles[windowId] = title }
-            if Task.isCancelled { return }
-            windowMemory.remember(
+            guard let window = Window.get(byId: windowId), let title = snapshot.titles[windowId] else { continue }
+            memory.remember(
                 appId: window.app.rawAppBundleId ?? "", title: title,
                 workspace: workspace.name, shape: layout.shape, span: span,
             )
         }
     }
+    memory.save()
+    captureArrangement(snapshot, into: arrangement)
     if Task.isCancelled { return }
-    windowMemory.save()
-    await captureArrangement()
-    if Task.isCancelled { return }
-    await captureAllTerminalSessions()
+    await captureAllTerminalSessions(snapshot, into: terminals)
 }

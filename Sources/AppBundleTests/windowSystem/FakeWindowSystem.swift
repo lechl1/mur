@@ -30,7 +30,8 @@ import os
 /// - **An app can stop answering** (`setResponsive(false)`): every AX
 ///   call then fails with `cannotComplete`, while the app is still
 ///   running, listed, and its windows still drawn (a hung Preview, an
-///   indexing IntelliJ; AGENTS.md "Bound every AX wait").
+///   indexing IntelliJ; AGENTS.md "Bound every AX wait"). Before it
+///   fails, a read takes AX's messaging timeout (`answerDelay`).
 /// - **`AXUIElementDestroyed` per window is unreliable**
 ///   (`deliversWindowDestroyed: false`): some apps never post it on the
 ///   window's element; the app element's one always comes (AGENTS.md,
@@ -62,6 +63,11 @@ final class FakeWindowSystem: WindowSystem, @unchecked Sendable {
         var hasParentApp: Bool?
         var isRunning = true
         var isResponsive = true
+        /// How long the app takes to answer a read (`TestWindow.title`).
+        /// A hung app holds each Accessibility read for AX's messaging
+        /// timeout (~6s by default) before it fails, and a wedged one never
+        /// answers: mur's save sweep waited on every such read in turn.
+        var answerDelay: Duration?
         var isHidden = false
         var deliversWindowDestroyed = true
         /// The app's own size steps: a terminal's cell. Sizes snap down to them.
@@ -185,6 +191,8 @@ final class FakeWindowSystem: WindowSystem, @unchecked Sendable {
     }
 
     func setResponsive(_ pid: pid_t, _ value: Bool) { updateApp(pid) { $0.isResponsive = value } }
+
+    func answerDelay(_ pid: pid_t) -> Duration? { state.withLockUnchecked { $0.apps[pid]?.answerDelay } }
 
     /// What the real system does a moment later: the window server catches
     /// up with new windows and the queued notifications are delivered.
