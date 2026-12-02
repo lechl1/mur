@@ -425,23 +425,31 @@ final class ArrangementStore {
 /// The identity mur saves a window under.
 @MainActor
 func arrangedWindow(_ window: Window, claudeSession: String? = nil) async -> ArrangedWindow {
-    let appId = window.app.rawAppBundleId ?? ""
     let raw = (try? await window.title) ?? ""
-    let cwd = sessionRestoreTerminalBundleIds.contains(appId) ? await resolveTerminalCwd(window) : nil
-    return ArrangedWindow(
-        appId: appId, title: normalizedSessionTitle(raw) ?? raw, cwd: cwd,
+    let cwd = isSessionRestoreTerminal(window) ? await resolveTerminalCwd(window) : nil
+    return arrangedWindow(window, title: raw, cwd: cwd, claudeSession: claudeSession)
+}
+
+/// The identity of `window`, from a title and cwd already read.
+@MainActor
+func arrangedWindow(_ window: Window, title raw: String, cwd: String?, claudeSession: String?) -> ArrangedWindow {
+    ArrangedWindow(
+        appId: window.app.rawAppBundleId ?? "", title: normalizedSessionTitle(raw) ?? raw, cwd: cwd,
         windowId: window.windowId, pid: (window as? MacWindow)?.macApp.pid, live: true, claudeSession: claudeSession,
     )
 }
 
-/// Save every workspace's columns as relative positions.
+/// Save every workspace's columns as relative positions, from the sweep's
+/// `snapshot`. A window the snapshot has no title for is left out (its
+/// entry stays, as a ghost beside its neighbours) rather than saved
+/// under a blank title.
 @MainActor
-func captureArrangement() async {
+func captureArrangement(_ snapshot: WindowStateSnapshot, into store: ArrangementStore = arrangementStore) {
+    // The Claude scan missed its deadline: saving now would drop every
+    // terminal's conversation from its entry.
+    guard snapshot.claudeCwds != nil else { return }
     var live: [String: [ArrangedColumn]] = [:]
     var ids: [String: [[WindowId]]] = [:]
-    let conversations = await claudeSessionsOfTerminals(
-        Workspace.all.flatMap { ws in ws.stackingLayout.placements.keys.compactMap { Window.get(byId: $0) } },
-    )
     for workspace in Workspace.all {
         let layout = workspace.stackingLayout
         var cols: [ArrangedColumn] = []
@@ -450,8 +458,13 @@ func captureArrangement() async {
             var windows: [ArrangedWindow] = []
             var idCol: [WindowId] = []
             for id in layout.windows(in: lane) where layout.placements[id]?.lane0 == lane {
-                guard let window = Window.get(byId: id), let slot = layout.placements[id]?.slot0 else { continue }
-                var arranged = await arrangedWindow(window, claudeSession: conversations[id])
+                guard let window = Window.get(byId: id), let slot = layout.placements[id]?.slot0,
+                      let title = snapshot.titles[id] else { continue }
+                var arranged = arrangedWindow(
+                    window, title: title,
+                    cwd: isSessionRestoreTerminal(window) ? snapshot.cwds[id] : nil,
+                    claudeSession: snapshot.conversations[id],
+                )
                 arranged.height = layout.slotWeight(lane: lane, slot: slot)
                 windows.append(arranged)
                 idCol.append(id)
@@ -465,8 +478,7 @@ func captureArrangement() async {
             ids[workspace.name] = idCols
         }
     }
-    // Cancelled, every title above read as "": blank identities would
-    // turn the real entries into ghosts.
+    // Cancelled, a sweep gives up before saving (`persistWindowStateNow`).
     if Task.isCancelled { return }
-    arrangementStore.update(live: live, ids: ids, restoring: isRestoringWindowState)
+    store.update(live: live, ids: ids, restoring: isRestoringWindowState)
 }

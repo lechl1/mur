@@ -42,9 +42,14 @@ final class TestWindow: Window, CustomStringConvertible {
         unbindFromParent()
     }
 
+    /// How many times mur read the title.
+    private(set) var titleReads = 0
+
     override var title: String {
-        get async { // redundant async. todo create bug report to Swift
-            axInfo?.title ?? description
+        get async {
+            titleReads += 1
+            if let delay = fake.answerDelay(app.pid) { try? await Task.sleep(for: delay) }
+            return axInfo?.title ?? description
         }
     }
 

@@ -144,26 +144,26 @@ func pickTerminalSession(from saved: [TerminalSession], claimed: [TerminalSessio
 /// `persistWindowStateNow` after windows open and after moves, so a session
 /// whose cwd wasn't published yet at open time still lands on disk.
 @MainActor
-func captureAllTerminalSessions() async {
-    let claude = await claudeCwds()
-    let windows = Workspace.all.flatMap { ws in ws.stackingLayout.placements.keys.compactMap { Window.get(byId: $0) } }
+func captureAllTerminalSessions(_ snapshot: WindowStateSnapshot, into store: TerminalSessionStore = terminalSessionStore) async {
+    // The Claude scan missed its deadline: keep what was saved rather
+    // than save every claude terminal as a shell.
+    guard let claude = snapshot.claudeCwds else { return }
     // Each window's own conversation (`ClaudeSessions.swift`). Without
     // Claude Code's per-process records (an older Claude Code) the newest
     // transcript of the cwd is the only guess left.
-    let conversations = await claudeSessionsOfTerminals(windows)
-    let hasProcessRecords = await Task.detached { !runningClaudeSessions().isEmpty }.value
+    let conversations = snapshot.conversations
+    let hasProcessRecords = snapshot.hasProcessRecords
     var open: [String: [TerminalSession]] = [:]
     for workspace in Workspace.all {
         for (windowId, span) in workspace.stackingLayout.placements {
-            guard let window = Window.get(byId: windowId) else { continue }
-            guard sessionRestoreTerminalBundleIds.contains(window.app.rawAppBundleId ?? "") else { continue }
-            guard let cwd = await resolveTerminalCwd(window) else { continue }
+            guard let window = Window.get(byId: windowId), isSessionRestoreTerminal(window) else { continue }
+            guard let cwd = snapshot.cwds[windowId] else { continue }
             lastKnownTerminalCwd[windowId] = cwd
-            let saved = terminalSessionStore.sessions(cwd: cwd)
+            let saved = store.sessions(cwd: cwd)
             // The title tells the terminals in one cwd apart, so never
             // borrow a sibling's: fall back only to what was saved for
             // this same cell.
-            let title = normalizedSessionTitle((try? await window.title) ?? "")
+            let title = normalizedSessionTitle(snapshot.titles[windowId] ?? "")
                 ?? saved.first(where: { $0.workspace == workspace.name && $0.span == span })?.title
             // Keep the id mur already has for this conversation (same
             // title) if it can't be told right now: a claude that just
@@ -182,15 +182,18 @@ func captureAllTerminalSessions() async {
     }
     // Only the cwds that have a terminal open now are rewritten; a cwd whose
     // windows are all gone keeps its sessions (see the close handling below).
-    if Task.isCancelled { return } // every title above read as ""
-    for (cwd, sessions) in open { terminalSessionStore.replace(cwd: cwd, with: sessions) }
-    terminalSessionStore.save()
+    if Task.isCancelled { return }
+    for (cwd, sessions) in open { store.replace(cwd: cwd, with: sessions) }
+    store.save()
 }
 
 /// mur — the last cwd mur saw for each terminal window. A closed window's
 /// `AXDocument` can't be read any more, so the mapping has to be kept while
 /// the window is alive to know which session just went away.
 @MainActor private var lastKnownTerminalCwd: [UInt32: String] = [:]
+
+/// The last cwd mur saw for a terminal window, without asking it.
+@MainActor func knownTerminalCwd(_ windowId: WindowId) -> String? { lastKnownTerminalCwd[windowId] }
 
 /// mur — a terminal window closed: stop restoring its session. Without this
 /// the store only ever grows, and a terminal the user deliberately closed
@@ -455,19 +458,22 @@ private func transcriptCwd(_ url: URL) -> String? {
 /// Set of working directories that currently have a `claude` process, read
 /// off the main thread. Used to tag a captured session as `.claude`.
 private func claudeCwds() async -> Set<String> {
-    await Task.detached { () -> Set<String> in
-        let script = "for p in $(/usr/bin/pgrep -f '[c]laude' 2>/dev/null); do "
-            + "/usr/sbin/lsof -a -p \"$p\" -d cwd -Fn 2>/dev/null | /usr/bin/sed -n 's/^n//p'; done | /usr/bin/sort -u"
-        let process = Process()
-        process.executableURL = URL(filePath: "/bin/bash")
-        process.arguments = ["-c", script]
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        guard (try? process.run()) != nil else { return [] }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return Set(String(decoding: data, as: UTF8.self)
-            .split(separator: "\n").map { String($0).trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty })
-    }.value
+    await Task.detached { claudeCwdsNow() }.value
+}
+
+/// `claudeCwds` on the caller's thread: runs `pgrep`, then `lsof` per process.
+func claudeCwdsNow() -> Set<String> {
+    let script = "for p in $(/usr/bin/pgrep -f '[c]laude' 2>/dev/null); do "
+        + "/usr/sbin/lsof -a -p \"$p\" -d cwd -Fn 2>/dev/null | /usr/bin/sed -n 's/^n//p'; done | /usr/bin/sort -u"
+    let process = Process()
+    process.executableURL = URL(filePath: "/bin/bash")
+    process.arguments = ["-c", script]
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    guard (try? process.run()) != nil else { return [] }
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    return Set(String(decoding: data, as: UTF8.self)
+        .split(separator: "\n").map { String($0).trimmingCharacters(in: .whitespaces) }
+        .filter { !$0.isEmpty })
 }

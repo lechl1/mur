@@ -668,6 +668,24 @@ ghosts. The sweep (`persistWindowStateNow`, `captureArrangement`,
 `captureAllTerminalSessions`) still gives up before any save once
 cancelled.
 
+**A sweep reads each window once, and no app can hold it**
+(`WindowStateSnapshot.swift`). `takeWindowStateSnapshot` reads every
+title and every terminal's cwd ONCE, all apps at the same time, each app
+bounded by `saveSweepAppDeadline` (1s) and an app the refresh found
+unresponsive (`isUnresponsiveApp`) not asked at all; the Claude scan
+(`~/.claude/sessions`, transcript titles, `pgrep`/`lsof`) runs once,
+bounded by `saveSweepClaudeDeadline` (3s), and only when a terminal is
+tiled. The window memory, the arrangement and the terminal sessions all
+save from that snapshot. Each used to read every title again (3-4 AX
+reads per window per sweep, every cwd 3 times, the Claude scan twice),
+with no deadline: a hung app held the sweep, and quitting, which waits
+for the sweep before `bringParkedWindowsBack`, stalled with it. A title
+that wasn't read in time falls back to the last one read
+(`lastKnownWindowTitles`); a window with neither is left out of the save,
+never saved under a blank title. A Claude scan that misses its deadline
+skips the arrangement and terminal-session saves for that sweep rather
+than saving every terminal without its conversation.
+
 **Windows macOS reopened at login are restored too** (`LoginRestore.swift`).
 With "Reopen windows when logging back in", loginwindow relaunches the last
 session's apps in a burst right after login, and mur, starting at login
@@ -771,7 +789,8 @@ its minimum size, snapped down to its size steps); every change is echoed
 later as `AXResized`/`AXMoved`, once per change (a size write keeping the
 top-left posts no `AXMoved`; a snapping app posts `AXResized` twice; a
 write that changes nothing posts nothing); a hung app fails every AX call
-with `cannotComplete` while running and drawn; `AXUIElementDestroyed` on a
+with `cannotComplete` while running and drawn, and before it fails a read
+takes AX's messaging timeout (`answerDelay`, honoured by `TestWindow.title`); `AXUIElementDestroyed` on a
 window's own element is unreliable, on the app element it always comes, and
 a destroyed element names no window; Brave's hover bubble (`AXHelpTag`)
 loses its element and gets a new one under the same window id; the window

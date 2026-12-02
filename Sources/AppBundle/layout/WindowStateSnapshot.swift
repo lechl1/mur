@@ -1,0 +1,131 @@
+import AppKit
+import Common
+
+/// How long one app gets to answer a save sweep's reads (the titles of its
+/// windows and, for a terminal, their cwds) before the sweep goes on
+/// without it. The apps are asked at the same time, so a sweep waits this
+/// long at most, however many apps hang.
+let saveSweepAppDeadline: UInt64 = 1_000_000_000
+
+/// How long the sweep's Claude scan (the `~/.claude/sessions` records, the
+/// transcripts' titles, `pgrep`/`lsof`) may take. Past it the sweep saves
+/// no terminal sessions or arrangement this time, rather than saving them
+/// without their conversations.
+let saveSweepClaudeDeadline: UInt64 = 3_000_000_000
+
+/// mur — what one save sweep (`persistWindowStateNow`) knows about the
+/// windows it saves, read ONCE per sweep and shared by the window memory,
+/// the arrangement and the terminal sessions. Each of them used to read
+/// every title again (3-4 AX reads per window per sweep), every terminal's
+/// cwd 3 times, and the Claude scan ran twice, all without a deadline: a
+/// hung app held the sweep, and quitting, which waits for the sweep before
+/// it brings the hidden windows back, stalled with it.
+struct WindowStateSnapshot {
+    /// Each window's title: read this sweep, else the last one mur read
+    /// (`lastKnownWindowTitles`). A window in neither (its app didn't
+    /// answer and mur never read its title) is missing, and is left out of
+    /// the save: a blank title must never be saved as its identity.
+    var titles: [WindowId: String] = [:]
+    /// Each terminal's cwd (`resolveTerminalCwd`), else the last known one.
+    var cwds: [WindowId: String] = [:]
+    /// Each terminal's Claude conversation (`attributeClaudeSessions`).
+    var conversations: [WindowId: String] = [:]
+    /// The directories a `claude` process runs in; nil when the Claude scan
+    /// missed `saveSweepClaudeDeadline`.
+    var claudeCwds: Set<String>? = []
+    /// Whether Claude Code keeps per-process records (an older one doesn't).
+    var hasProcessRecords = false
+}
+
+/// What the reads of one sweep brought back. A class so a read finishing
+/// after its app's deadline writes here harmlessly: the snapshot was taken.
+@MainActor
+private final class SnapshotReads {
+    /// "" for a read that failed (`MacWindow.title` answers "" on an AX error).
+    var titles: [WindowId: String] = [:]
+    var cwds: [WindowId: String] = [:]
+}
+
+@MainActor
+func isSessionRestoreTerminal(_ window: Window) -> Bool {
+    sessionRestoreTerminalBundleIds.contains(window.app.rawAppBundleId ?? "")
+}
+
+/// Read `windows` once, each app bounded by `deadline`, all apps at once.
+/// An app that missed the refresh's deadline lately (`isUnresponsiveApp`)
+/// isn't asked at all.
+@MainActor
+func takeWindowStateSnapshot(
+    _ windows: [Window],
+    deadline: UInt64 = saveSweepAppDeadline,
+    claudeDeadline: UInt64 = saveSweepClaudeDeadline,
+) async -> WindowStateSnapshot {
+    let reads = SnapshotReads()
+    let byApp = Dictionary(grouping: windows) { $0.app.pid }
+    let tasks = byApp.filter { !isUnresponsiveApp($0.key) }.values.map { appWindows in
+        Task { @MainActor in
+            _ = try? await withAxDeadline(nanoseconds: deadline) { () async in
+                for window in appWindows {
+                    reads.titles[window.windowId] = (try? await window.title) ?? ""
+                    if isSessionRestoreTerminal(window), let cwd = await resolveTerminalCwd(window) {
+                        reads.cwds[window.windowId] = cwd
+                    }
+                }
+            }
+        }
+    }
+    for task in tasks { await task.value }
+
+    var snapshot = WindowStateSnapshot()
+    for window in windows {
+        let id = window.windowId
+        let read = reads.titles[id]
+        if let read, !read.isEmpty {
+            snapshot.titles[id] = read
+            // Not for a window that closed during the read: its entry is gone.
+            if Window.get(byId: id) != nil { lastKnownWindowTitles[id] = read }
+        } else if let known = lastKnownWindowTitles[id] {
+            snapshot.titles[id] = known
+        } else if read != nil {
+            snapshot.titles[id] = "" // answered, and has no title
+        }
+        if isSessionRestoreTerminal(window), let cwd = reads.cwds[id] ?? knownTerminalCwd(id) {
+            snapshot.cwds[id] = cwd
+        }
+    }
+
+    let facts = windows.compactMap { window -> TerminalWindowFacts? in
+        guard let cwd = snapshot.cwds[window.windowId] else { return nil }
+        return TerminalWindowFacts(
+            windowId: window.windowId, cwd: cwd,
+            title: snapshot.titles[window.windowId].flatMap(normalizedSessionTitle),
+            resumedSessionId: resumedSessionId(of: window),
+        )
+    }
+    guard !facts.isEmpty else { return snapshot } // no terminal: no scan
+    let scan = try? await withAxDeadline(nanoseconds: claudeDeadline) { () async -> ClaudeScan in
+        await Task.detached { scanClaude(facts) }.value
+    }
+    snapshot.conversations = scan?.conversations ?? [:]
+    snapshot.claudeCwds = scan?.cwds
+    snapshot.hasProcessRecords = scan?.hasProcessRecords ?? false
+    return snapshot
+}
+
+/// The sweep's one Claude scan.
+private struct ClaudeScan: Sendable {
+    let conversations: [WindowId: String]
+    let cwds: Set<String>
+    let hasProcessRecords: Bool
+}
+
+private func scanClaude(_ facts: [TerminalWindowFacts]) -> ClaudeScan {
+    let running = runningClaudeSessions()
+    return ClaudeScan(
+        conversations: attributeClaudeSessions(windows: facts, running: running) {
+            claudeSessionTitle(sessionId: $0.sessionId, cwd: $0.cwd)
+        },
+        cwds: claudeCwdsNow(),
+        hasProcessRecords: !running.isEmpty,
+    )
+}
