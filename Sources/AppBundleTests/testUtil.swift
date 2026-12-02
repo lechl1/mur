@@ -27,6 +27,7 @@ func setUpWorkspacesForTests() {
 
     explicitlyFloatingWindowIds = []
     ghostWindowIds = []
+    unlistedSince = [:]
     focusStack = FocusStack()
     moveSizeMemory = MoveSizeMemory()
     joinedColumnMemory = JoinedColumnMemory()

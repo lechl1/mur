@@ -6,10 +6,12 @@ import PrivateApi
 /// mur — the `WindowSystem` macOS provides: Accessibility, the window
 /// server (`CGWindowListCopyWindowInfo`), the kernel's process table,
 /// LaunchServices and AppKit. Stateless: every call asks again.
+/// How long one Accessibility call waits for the app before it gives up
+/// with `AxError.cannotComplete`. AX's default is about 6 seconds, and it
+/// is per element: an element an app hands out doesn't inherit it.
+let axMessagingTimeout: Float = 1
+
 final class RealWindowSystem: WindowSystem {
-    /// How long one Accessibility call waits for the app before it gives up
-    /// with `AxError.cannotComplete`. AX's default is several seconds.
-    private static let axMessagingTimeout: Float = 1
 
     // MARK: Accessibility
 
@@ -53,7 +55,7 @@ final class RealWindowSystem: WindowSystem {
 
     private func axWindowElements(pid: pid_t) throws(AxError) -> [WindowIdAndAxUiElement] {
         let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, Self.axMessagingTimeout)
+        AXUIElementSetMessagingTimeout(app, axMessagingTimeout)
         var raw: AnyObject?
         let error = unsafe AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &raw)
         switch error {
@@ -71,7 +73,7 @@ final class RealWindowSystem: WindowSystem {
 
     private func axWindowElement(pid: pid_t, windowId: UInt32) throws(AxError) -> AXUIElement? {
         guard let element = try axWindowElements(pid: pid).first(where: { $0.windowId == windowId })?.ax else { return nil }
-        AXUIElementSetMessagingTimeout(element, Self.axMessagingTimeout)
+        AXUIElementSetMessagingTimeout(element, axMessagingTimeout)
         return element
     }
 

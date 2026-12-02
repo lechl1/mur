@@ -264,7 +264,11 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   `tileWindowsNotExplicitlyFloating`, which tiles any floating window not in
   the set. The one exception is a **ghost** (`GhostWindows.swift`): a window
   the window server draws transparent, (next to) 0×0, or not at all — Dimify
-  keeps its closed settings window that way. Every full refresh parks ghosts
+  keeps its closed settings window that way. A window missing from the window
+  server's list counts only once it has been missing for
+  `unlistedGhostGrace` (1s): the window server lists a new window after
+  Accessibility does, and a refresh in between took a window that had just
+  opened out of its tile. Every full refresh parks ghosts
   out of the grid, leaves them floating without recording them as explicit
   floats, and tiles them back into their old cell once they're drawn again. A window **too small to
   tile** (`SmallWindows.swift`: either side under `minTileableSide`, 64pt,
@@ -368,6 +372,13 @@ loop alive, and both were learned from bugs that looked like layout bugs:
   1.5s timeout: it throws `AxDeadlineError` and an AX error answers nil,
   so both fall back to the known windows too. It used to answer `[]`, and
   an app busy for 1.6s (Brave, an indexing IntelliJ) lost every window.
+  Every Accessibility element mur keeps (the app's, each window's) has a
+  1s messaging timeout (`axMessagingTimeout`): AX's default is about 6s,
+  it is per element (a window element doesn't inherit the app's), and
+  `normalizeLayoutReason` reads two attributes of every window, one after
+  another, so a hung app with three windows held a refresh for half a
+  minute. That pass also skips the windows of an app in
+  `unresponsiveApps`.
 - **Coalesce, don't preempt.** `scheduleCancellableCompleteRefreshSession`
   used to cancel the refresh in flight on every incoming event. mur's own
   layout feeds that queue — `setAxFrame` → `AXMoved`/`AXResized` →
