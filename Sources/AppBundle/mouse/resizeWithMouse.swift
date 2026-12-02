@@ -18,6 +18,8 @@ func resizedObs(_: AXObserver, ax: AXUIElement, notif: CFString, _: UnsafeMutabl
         // otherwise block resizing every other window until restart).
         if !isLeftMouseButtonDown { try? await resetManipulatedWithMouseIfPossible() }
         let window = windowId.flatMap { Window.get(byId: $0) }
+        // mur — not our echo: the next layout must write its frame again.
+        window?.frameChangedElsewhere()
         // mur — THE REFRESH MUST HAPPEN EVEN IF THE CHECK FAILS. This used
         // to read `try await isManipulatedWithMouse(window)` inside the
         // guard's condition: when one of its AX reads threw — a slow app, a

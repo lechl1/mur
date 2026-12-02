@@ -4,6 +4,9 @@ import Common
 final class MacWindow: Window {
     let macApp: MacApp
     private var prevUnhiddenProportionalPositionInsideWorkspaceRect: CGPoint?
+    /// mur — where `hideInCorner` last put the window, while nothing has
+    /// moved or resized it since. Hiding it there again writes nothing.
+    private var hiddenSpot: HiddenSpot?
 
     @MainActor
     private init(_ id: UInt32, _ actor: MacApp, lastFloatingSize: CGSize?, parent: NonLeafTreeNodeObject, adaptiveWeight: CGFloat, index: Int) {
@@ -199,6 +202,11 @@ final class MacWindow: Window {
     @MainActor
     func hideInCorner(_ corner: OptimalHideCorner) async throws {
         guard let nodeMonitor else { return }
+        // mur — every refresh hides every window of a hidden workspace
+        // again. Already in that corner of that monitor (and nothing has
+        // moved it since): no AX read, no write.
+        let spot = HiddenSpot(corner: corner, monitor: nodeMonitor.visibleRect)
+        if isHiddenInCorner, hiddenSpot?.isSame(as: spot) == true, !WindowAnimator.shared.animatingIds.contains(windowId) { return }
         // mur — a spring still running would pull it back on screen on its
         // next frame, and it glided across the screen as it was hidden.
         WindowAnimator.shared.cancel(windowId)
@@ -229,6 +237,10 @@ final class MacWindow: Window {
                 p = nodeMonitor.visibleRect.bottomRightCorner - onePixelOffset
         }
         setAxFrame(p, nil)
+        hiddenSpot = spot
+        // mur — its AXMoved is our own echo, not a reason for another refresh
+        // (`cancel` above forgot the last write).
+        WindowAnimator.shared.wroteFrame(windowId)
     }
 
     @MainActor
@@ -257,6 +269,7 @@ final class MacWindow: Window {
         }
 
         self.prevUnhiddenProportionalPositionInsideWorkspaceRect = nil
+        hiddenSpot = nil
     }
 
     override var isHiddenInCorner: Bool {
@@ -267,16 +280,26 @@ final class MacWindow: Window {
         try await macApp.getAxSize(windowId)
     }
 
+    // mur — every write forgets what mur knew of the frame (`placedFrame`,
+    // `hiddenSpot`); the callers that know the result set it again after.
     override func setAxFrame(_ topLeft: CGPoint?, _ size: CGSize?) {
+        frameChangedElsewhere()
         macApp.setAxFrame(windowId, topLeft, size)
     }
 
     override func setAxFrameForAnimation(_ rect: Rect, sizeFirst: Bool, landed: @escaping @Sendable () -> Void) {
+        frameChangedElsewhere()
         macApp.setAxFrameForAnimation(windowId, rect, sizeFirst: sizeFirst, landed: landed)
     }
 
     func setAxFrameBlocking(_ topLeft: CGPoint?, _ size: CGSize?) async throws {
+        frameChangedElsewhere()
         try await macApp.setAxFrameBlocking(windowId, topLeft, size)
+    }
+
+    override func frameChangedElsewhere() {
+        super.frameChangedElsewhere()
+        hiddenSpot = nil
     }
 
     override func getAxRect() async throws -> Rect? {
@@ -376,5 +399,18 @@ extension WindowDetectedCallback {
             return false
         }
         return true
+    }
+}
+
+/// mur — a corner `hideInCorner` parked a window in: the corner and the
+/// visible rect of the monitor it was computed from. The bottom-left spot
+/// also depends on the window's width, which only changes by a write (that
+/// forgets the spot) or a resize mur notices (`frameChangedElsewhere`).
+struct HiddenSpot {
+    let corner: OptimalHideCorner
+    let monitor: Rect
+
+    func isSame(as other: HiddenSpot) -> Bool {
+        corner == other.corner && monitor.isClose(to: other.monitor, eps: 0.5)
     }
 }

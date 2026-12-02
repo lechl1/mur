@@ -8,6 +8,12 @@ open class Window: TreeNode, Hashable {
     var isFullscreen: Bool = false
     var noOuterGapsInFullscreen: Bool = false
     var layoutReason: LayoutReason = .standard
+    /// mur — the frame mur last wrote to this window in full
+    /// (`WindowAnimator.place`) while nothing has moved or resized it since:
+    /// any other write of mur's (`setAxFrame`, an animation frame) and any
+    /// move or resize that isn't the echo of one (`frameChangedElsewhere`)
+    /// clears it. A layout pass whose target is this frame writes nothing.
+    var placedFrame: Rect?
 
     @MainActor
     init(id: UInt32, _ app: any AbstractApp, lastFloatingSize: CGSize?, parent: NonLeafTreeNodeObject, adaptiveWeight: CGFloat, index: Int) {
@@ -44,6 +50,9 @@ open class Window: TreeNode, Hashable {
     func getCenter() async throws -> CGPoint? { try await getAxRect()?.center }
 
     func setAxFrame(_ topLeft: CGPoint?, _ size: CGSize?) { die("Not implemented") }
+    /// mur — the window moved or resized and mur didn't do it (the app, the
+    /// user, macOS): whatever mur knows of its frame is stale.
+    func frameChangedElsewhere() { placedFrame = nil }
     /// mur — one in-between frame of an animation (`WindowAnimator`): a
     /// single size and position write, size first or not. The full
     /// `setAxFrame` writes the size twice, which an app redoes its layout for

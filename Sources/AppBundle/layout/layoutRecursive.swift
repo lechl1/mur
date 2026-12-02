@@ -338,6 +338,14 @@ private func scheduleFillCheck(window: Window, target: Rect, in workspace: Works
         // or mouse: every step queued a check of the step before.
         guard window.lastAppliedLayoutPhysicalRect.map({ $0.isClose(to: target, eps: 0.5) }) == true else { return }
         guard let actual = try? await window.getAxRect(), actual.isPlausibleWindowSize else { return }
+        // mur — not where mur put it, though no notification said so (one
+        // that came within `echoSpan` of our write passed for our echo): the
+        // next layout writes it again instead of skipping it as placed. A
+        // size off by a few points is a window snapping to its increments,
+        // and the checks below handle a size.
+        if abs(actual.topLeftX - target.topLeftX) > fillTolerance || abs(actual.topLeftY - target.topLeftY) > fillTolerance {
+            window.frameChangedElsewhere()
+        }
         let fills = abs(actual.width - target.width) <= fillTolerance
             && abs(actual.height - target.height) <= fillTolerance
         if fills {

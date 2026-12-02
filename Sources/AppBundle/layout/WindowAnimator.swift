@@ -51,6 +51,14 @@ import QuartzCore
 /// The observers consult `isDrivingFrame(_:)`, which also covers
 /// `echoSpan` after our last write, so neither the animation nor its end
 /// triggers a refresh that writes every window again.
+///
+/// **An unchanged frame isn't written.** A full refresh runs on every
+/// mouse-up, focus change and command, and lays out every visible window:
+/// each used to cost a read and three to five AX writes per window. A window
+/// that isn't animating and whose target is the frame mur last wrote in full
+/// (`Window.placedFrame`) is skipped. Any other write of mur's, and any move
+/// or resize that isn't our own echo (`frameChangedElsewhere`), forgets that
+/// frame, so a window something else moved is still put back.
 @MainActor
 final class WindowAnimator {
     static let shared = WindowAnimator()
@@ -108,6 +116,7 @@ final class WindowAnimator {
         let c0 = clock
         guard Self.enabled else {
             for it in items {
+                if anims[it.window.windowId] == nil, !frameNeedsWrite(placed: it.window.placedFrame, target: it.to) { continue }
                 cancel(it.window.windowId)
                 place(it.window, it.window.windowId, it.to, at: t0)
             }
@@ -181,11 +190,17 @@ final class WindowAnimator {
         place(window, wid, to, at: now())
     }
 
-    /// The full size → position → size write, its echo ignored.
+    /// The full size → position → size write, its echo ignored. Nothing to
+    /// write if the window is still where mur last placed it.
     private func place(_ window: Window, _ wid: WindowId, _ to: Rect, at t: TimeInterval) {
+        guard frameNeedsWrite(placed: window.placedFrame, target: to) else { return }
         lastWrite[wid] = t
         window.setAxFrame(to.topLeftCorner, to.size)
+        window.placedFrame = to
     }
+
+    /// mur wrote `wid`'s frame itself, outside the animator: its echo is ours.
+    func wroteFrame(_ wid: WindowId) { lastWrite[wid] = now() }
 
     /// One frame of a mouse resize: the window goes straight to its rect,
     /// from wherever its spring had it, in one size and one position write.
@@ -302,6 +317,13 @@ struct FrameBarrier {
 
     /// `wid` is no longer animated.
     mutating func forget(_ wid: WindowId) { pending[wid] = nil }
+}
+
+/// Whether a window not being animated needs the full write to reach
+/// `target`: not when `placed`, the frame mur last wrote and nothing has
+/// changed since (`Window.placedFrame`), already is it.
+func frameNeedsWrite(placed: Rect?, target: Rect) -> Bool {
+    placed.map { !$0.isClose(to: target, eps: 0.5) } ?? true
 }
 
 /// Whether an in-between frame from `a` to `b` writes the size before the

@@ -39,4 +39,12 @@ final class TestWindow: Window, CustomStringConvertible {
     @MainActor override func getAxRect() async throws -> Rect? { // todo change to not Optional
         _rect
     }
+
+    /// Full frame writes, for the tests of what the layout writes.
+    private(set) var frameWrites: [(CGPoint?, CGSize?)] = []
+
+    override func setAxFrame(_ topLeft: CGPoint?, _ size: CGSize?) {
+        frameChangedElsewhere()
+        frameWrites.append((topLeft, size))
+    }
 }

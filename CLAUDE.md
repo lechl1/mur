@@ -310,6 +310,15 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   and left the next column open or overlapping. The notifications of our own
   writes are ignored for `echoSpan` (0.2s) after the last one, so the end of
   an animation no longer sets off a refresh that writes every window again.
+  **An unchanged frame isn't written**: a window not animating whose target
+  is the frame mur last wrote to it in full (`Window.placedFrame`) is
+  skipped, since a full refresh (every mouse-up, focus change, command)
+  cost a read and 3-5 AX writes per window. Any other write of mur's, and
+  any move or resize that isn't our echo (`frameChangedElsewhere`, also the
+  fill check finding it elsewhere), forgets that frame, so a window moved
+  behind mur's back is still put back. Likewise `hideInCorner` skips a
+  window already in the same corner of the same monitor (`HiddenSpot`),
+  and its corner write counts as our echo.
   **The fill check gives up on a stale target** (`scheduleFillCheck`): it
   runs 350ms after a layout, and during a resize by keys or mouse a newer
   layout has moved on by then; writing the old target shrank the window
