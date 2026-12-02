@@ -22,11 +22,22 @@ func isGhostFrame(alpha: CGFloat, size: CGSize) -> Bool {
     alpha <= 0 || size.width < ghostMaxSide || size.height < ghostMaxSide
 }
 
+/// How long a window may be missing from the window server's list before
+/// it counts as a ghost. The window server lists a new window after
+/// Accessibility does, and the fast path (`syncWindowsOfApp`) puts it in
+/// the grid at once: a full refresh in between took a window that had just
+/// opened out of its tile, and its column halved and filled again.
+let unlistedGhostGrace: TimeInterval = 1
+
+/// When each candidate was first found missing from the window server's
+/// list, while it stays missing.
+@MainActor var unlistedSince: [WindowId: Date] = [:]
+
 /// The window-server ids of `candidates` that are ghosts: drawn invisibly,
-/// or missing from the window server altogether. Empty when the window
-/// server can't be asked.
+/// or missing from the window server for `unlistedGhostGrace`. Empty when
+/// the window server can't be asked.
 @MainActor
-func windowServerGhostIds(among candidates: Set<WindowId>) -> Set<WindowId> {
+func windowServerGhostIds(among candidates: Set<WindowId>, now: Date = .now) -> Set<WindowId> {
     guard !candidates.isEmpty,
           let list = windowSystem.windowServerWindows(.all),
           !list.isEmpty
@@ -37,7 +48,10 @@ func windowServerGhostIds(among candidates: Set<WindowId>) -> Set<WindowId> {
         let size = window.bounds?.size ?? .zero
         if isGhostFrame(alpha: window.alpha ?? 1, size: size) { ghosts.insert(window.windowId) } else { drawn.insert(window.windowId) }
     }
-    return ghosts.union(candidates.subtracting(drawn).subtracting(ghosts))
+    let unlisted = candidates.subtracting(drawn).subtracting(ghosts)
+    unlistedSince = unlistedSince.filter { unlisted.contains($0.key) }
+    for windowId in unlisted where unlistedSince[windowId] == nil { unlistedSince[windowId] = now }
+    return ghosts.union(unlisted.filter { now.timeIntervalSince(unlistedSince[$0] ?? now) >= unlistedGhostGrace })
 }
 
 /// Park the ghosts among the windows in the workspaces' grids and forget
