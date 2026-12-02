@@ -123,7 +123,21 @@ struct MurOnFakeWindowSystemTest {
             fake.openWindow(window)
         }
         fake.settle()
-        #expect(windowServerGhostIds(among: [1, 2, 3]) == [2, 3])
+        let start = Date.now
+        #expect(windowServerGhostIds(among: [1, 2, 3], now: start) == [2])
+        #expect(windowServerGhostIds(among: [1, 2, 3], now: start + unlistedGhostGrace) == [2, 3])
+    }
+
+    /// The window server lists a new window after Accessibility does: a
+    /// refresh in between must not take it out of its tile.
+    @Test func aWindowNotListedYetIsNoGhost() {
+        fake.openWindow(FakeWindowSystem.FakeWindow(windowId: 1, pid: pid, frame: CGRect(x: 600, y: 0, width: 600, height: 500)))
+        fake.settle()
+        fake.openWindow(FakeWindowSystem.FakeWindow(windowId: 5, pid: pid, frame: CGRect(x: 0, y: 500, width: 600, height: 500)))
+        let start = Date.now
+        #expect(windowServerGhostIds(among: [1, 5], now: start).isEmpty)
+        fake.settle()
+        #expect(windowServerGhostIds(among: [1, 5], now: start + unlistedGhostGrace).isEmpty)
     }
 
     /// A link-hover bubble is too small to tile once the window server

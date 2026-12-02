@@ -51,6 +51,10 @@ private func validateStillPopups() async throws {
 @MainActor
 private func _normalizeLayoutReason(workspace: Workspace, windows: [Window]) async throws {
     for window in windows {
+        // mur — an app that just missed the refresh deadline would make each
+        // of these reads wait for it too, one window after another. Its
+        // windows keep their state until it answers again.
+        if let pid = (window as? MacWindow)?.macApp.nsApp.processIdentifier, isUnresponsiveApp(pid) { continue }
         let isMacosFullscreen = try await window.isMacosFullscreen
         let isMacosMinimized = try await (!isMacosFullscreen).andAsync { @MainActor @Sendable in try await window.isMacosMinimized }
         let isMacosWindowOfHiddenApp = !isMacosFullscreen && !isMacosMinimized &&

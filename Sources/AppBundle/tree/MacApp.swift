@@ -70,6 +70,9 @@ final class MacApp: AbstractApp {
             let thread = Thread {
                 $axTaskLocalAppThreadToken.withValue(AxAppThreadToken(pid: pid, idForDebug: nsApp.idForDebug)) {
                     let axApp = AXUIElementCreateApplication(nsApp.processIdentifier)
+                    // mur — every read on this thread waited AX's default
+                    // ~6s for a hung app, and the refresh waited with it.
+                    AXUIElementSetMessagingTimeout(axApp, axMessagingTimeout)
                     let handlers: HandlerToNotifKeyMapping = unsafe [
                         (refreshObs, [kAXWindowCreatedNotification, kAXFocusedWindowChangedNotification, kAXUIElementDestroyedNotification]),
                     ]
@@ -486,6 +489,7 @@ private final class AxWindow {
             (movedObs, [kAXMovedNotification]),
             (resizedObs, [kAXResizedNotification]),
         ]
+        AXUIElementSetMessagingTimeout(ax, axMessagingTimeout) // mur — not inherited from the app element
         let subscriptions = try unsafe AxSubscription.bulkSubscribe(nsApp, ax, job, handlers)
         return !subscriptions.isEmpty ? AxWindow(windowId: windowId, ax, subscriptions) : nil
     }
@@ -551,6 +555,12 @@ private let unresponsiveAppRetryAfter: TimeInterval = 10
 /// answers again.
 @MainActor private var unresponsiveApps: [pid_t: Date] = [:]
 
+/// Whether `pid` missed `appRefreshDeadline` lately: its windows aren't
+/// asked about until `unresponsiveAppRetryAfter` has passed.
+@MainActor func isUnresponsiveApp(_ pid: pid_t) -> Bool {
+    unresponsiveApps[pid].map { -$0.timeIntervalSinceNow < unresponsiveAppRetryAfter } ?? false
+}
+
 /// What one app's window query came back with.
 private enum AppWindowsAnswer: Sendable {
     case answered(alive: [UInt32], dead: [UInt32])
@@ -585,7 +595,7 @@ private func refreshOneApp(
     // An app that just missed the deadline will very likely miss it again.
     // Paying `appRefreshDeadline` on every refresh would make every refresh
     // that slow, so skip it outright and re-probe later.
-    if let since = unresponsiveApps[pid], -since.timeIntervalSinceNow < unresponsiveAppRetryAfter {
+    if isUnresponsiveApp(pid) {
         return (pid, knownWindowIds(ofPid: pid))
     }
     do {
