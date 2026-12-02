@@ -345,6 +345,10 @@ loop alive, and both were learned from bugs that looked like layout bugs:
   every refresh. A timed-out app reports **the windows mur already knows**,
   never `[]` — the caller garbage-collects anything missing from the
   result, so an empty list would read as "this app closed all its windows".
+  The AX hop inside (`refreshAndGetAliveWindowIds`) has its own shorter
+  1.5s timeout: it throws `AxDeadlineError` and an AX error answers nil,
+  so both fall back to the known windows too. It used to answer `[]`, and
+  an app busy for 1.6s (Brave, an indexing IntelliJ) lost every window.
 - **Coalesce, don't preempt.** `scheduleCancellableCompleteRefreshSession`
   used to cancel the refresh in flight on every incoming event. mur's own
   layout feeds that queue — `setAxFrame` → `AXMoved`/`AXResized` →

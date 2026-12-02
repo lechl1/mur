@@ -350,7 +350,11 @@ final class MacApp: AbstractApp {
         return (app, ids)
     }
 
-    fileprivate func refreshAndGetAliveWindowIds(frontmostAppBundleId: String?) async throws -> [UInt32] {
+    /// The app's alive window ids, or `nil` when the app couldn't be asked
+    /// (an AX error). Throws `AxDeadlineError` when it didn't answer in
+    /// time. Either way the caller reports the windows mur already knows:
+    /// see `refreshOneApp`.
+    fileprivate func refreshAndGetAliveWindowIds(frontmostAppBundleId: String?) async throws -> [UInt32]? {
         if nsApp.isTerminated {
             await destroy()
             return []
@@ -362,16 +366,22 @@ final class MacApp: AbstractApp {
         // would block window registration for every other app, leaving
         // the daemon up but the grid empty.
         //
-        // On timeout we return empty arrays for this app — its windows
-        // re-register on the next refresh. The Task running on the AX
-        // thread continues to completion in the background.
+        // A timeout or an AX error must NOT read as "no windows": the
+        // caller garbage-collects every window missing from the answer,
+        // so an app that blocked 1.6s (Brave, an indexing IntelliJ) lost
+        // every window — columns collapsed, windows on other workspaces
+        // were recorded as closed elsewhere, then re-registered as new.
+        // So a timeout throws `AxDeadlineError` and an error returns nil,
+        // and `refreshOneApp` reports the known windows for both. The Task
+        // running on the AX thread continues to completion in the
+        // background.
         let timeoutNs: UInt64 = 1_500_000_000
         let runLoopJob = RunLoopJob()
         let guardBox = ResumeOnceGuard()
-        let result: ([UInt32], [UInt32])? = await withCheckedContinuation { (cont: CheckedContinuation<([UInt32], [UInt32])?, Never>) in
+        let result: AppWindowsAnswer = await withCheckedContinuation { (cont: CheckedContinuation<AppWindowsAnswer, Never>) in
             thread.runInLoopAsync(job: runLoopJob, autoCheckCancelled: false) { [nsApp, windows, axApp] (job) in
                 if job.isCancelled {
-                    if guardBox.tryClaim() { cont.resume(returning: nil) }
+                    if guardBox.tryClaim() { cont.resume(returning: .timedOut) }
                     return
                 }
                 do {
@@ -389,26 +399,31 @@ final class MacApp: AbstractApp {
                     }
                     windows.threadGuarded = alive
                     if guardBox.tryClaim() {
-                        cont.resume(returning: (Array(alive.keys), Array(dead.keys)))
+                        cont.resume(returning: .answered(alive: Array(alive.keys), dead: Array(dead.keys)))
                     }
                 } catch {
-                    if guardBox.tryClaim() { cont.resume(returning: nil) }
+                    // The timer cancels the job: a cancellation here is the timeout.
+                    if guardBox.tryClaim() { cont.resume(returning: job.isCancelled ? .timedOut : .failed) }
                 }
             }
             let delaySec = Double(timeoutNs) / 1_000_000_000
             DispatchQueue.global().asyncAfter(deadline: .now() + delaySec) {
                 if guardBox.tryClaim() {
                     runLoopJob.cancel()
-                    cont.resume(returning: nil)
+                    cont.resume(returning: .timedOut)
                 }
             }
         }
-        guard let (alive, dead) = result else { return [] }
-        windowsCount = alive.count
-        for windowId in dead {
-            setFrameJobs.removeValue(forKey: windowId)?.cancel()
+        switch result {
+            case .timedOut: throw AxDeadlineError()
+            case .failed: return nil
+            case .answered(let alive, let dead):
+                windowsCount = alive.count
+                for windowId in dead {
+                    setFrameJobs.removeValue(forKey: windowId)?.cancel()
+                }
+                return alive
         }
-        return alive
     }
 
     private func destroy() async {
@@ -533,6 +548,13 @@ private let unresponsiveAppRetryAfter: TimeInterval = 10
 /// answers again.
 @MainActor private var unresponsiveApps: [pid_t: Date] = [:]
 
+/// What one app's window query came back with.
+private enum AppWindowsAnswer: Sendable {
+    case answered(alive: [UInt32], dead: [UInt32])
+    case timedOut
+    case failed
+}
+
 /// The windows mur has already registered for an app — what a refresh
 /// reports for an app it decided not to wait for.
 @MainActor private func knownWindowIds(ofPid pid: pid_t) -> [UInt32] {
@@ -564,13 +586,14 @@ private func refreshOneApp(
         return (pid, knownWindowIds(ofPid: pid))
     }
     do {
-        let windowIds = try await withAxDeadline(nanoseconds: appRefreshDeadline) { () async throws -> [UInt32] in
+        let windowIds = try await withAxDeadline(nanoseconds: appRefreshDeadline) { () async throws -> [UInt32]? in
             guard let app = try await MacApp.getOrRegister(nsApp) else { return [] }
             return try await app.refreshAndGetAliveWindowIds(frontmostAppBundleId: frontmostAppBundleId)
         }
         unresponsiveApps[pid] = nil
-        return (pid, windowIds)
-    } catch is AxDeadlineError {
+        // An AX error answers nothing about the windows: keep the known ones.
+        return (pid, windowIds ?? knownWindowIds(ofPid: pid))
+    } catch is AxDeadlineError { // `appRefreshDeadline`, or the AX hop's own shorter one
         unresponsiveApps[pid] = .now
         // Report the windows mur already knows about, NOT an empty list: the
         // caller garbage-collects every window missing from the result, and a
