@@ -22,9 +22,23 @@ final class MacWindow: Window {
     @MainActor private(set) var registeredSerial: UInt64 = 0
     @MainActor static var allWindows: [MacWindow] { Array(allWindowsMap.values) }
 
+    /// mur — registrations in flight: a second caller waits for the first.
+    @MainActor private static let registrations = SingleFlight<UInt32>()
+
     @MainActor
     @discardableResult
     static func getOrRegister(windowId: UInt32, macApp: MacApp) async throws -> MacWindow {
+        // mur — the fast path, a full refresh and `getFocusedWindow` ask for
+        // the same new window at once. Only one registers it (`SingleFlight`):
+        // each used to run every step before the duplicate check, taking a
+        // `ClosedElsewhere` record each.
+        try await registrations.run(windowId, existing: { allWindowsMap[windowId] }) {
+            try await register(windowId: windowId, macApp: macApp)
+        }
+    }
+
+    @MainActor
+    private static func register(windowId: UInt32, macApp: MacApp) async throws -> MacWindow {
         if let existing = allWindowsMap[windowId] { return existing }
         let rect = try await macApp.getAxRect(windowId)
         var workspace: Workspace
@@ -52,9 +66,14 @@ final class MacWindow: Window {
         // user was elsewhere: an app restarting, not the user opening
         // something. Back to that workspace, and later to its spot
         // (`ClosedElsewhere`, `placeReturningWindow`).
+        // Only a window that will tile takes one: a popup (Brave's hover
+        // bubble, after Brave restarted) took a real window's spot.
         let title = isStartup ? nil : try? await macApp.getAxTitle(windowId)
+        let type = try await newWindowType(windowId, macApp)
+        // atomic synchronous section, from here: a record taken is used
+        if let existing = allWindowsMap[windowId] { return existing }
         if !isStartup, workspace == focus.workspace,
-           let spot = closedElsewhere.take(app: ClosedElsewhere.AppIdentity(macApp), title: title, isRunning: isProcessRunning)
+           let spot = takeClosedElsewhereSpot(windowType: type, app: ClosedElsewhere.AppIdentity(macApp), title: title)
         {
             returningWindowSpots[windowId] = spot
             workspace = Workspace.get(byName: spot.workspace)
@@ -66,10 +85,7 @@ final class MacWindow: Window {
             let count = isNewInstance ? ", new window (\(appInstanceCounts.count(macApp.rawAppBundleId ?? "") + 1) open)" : ""
             unsafe fputs("mur: \(Date.now.formatted(.iso8601)) window \(windowId) (\(macApp.rawAppBundleId ?? "?")) opened on \(workspace.name): \(why)\(count)\n", stderr)
         }
-        let data = try await unbindAndGetBindingDataForNewWindow(windowId, macApp, workspace, window: nil)
-
-        // atomic synchronous section
-        if let existing = allWindowsMap[windowId] { return existing }
+        let data = bindingDataForNewWindow(type, workspace, window: nil)
         let window = MacWindow(windowId, macApp, lastFloatingSize: rect?.size, parent: data.parent, adaptiveWeight: data.adaptiveWeight, index: data.index)
         allWindowsMap[windowId] = window
         if let title { lastKnownWindowTitles[windowId] = title }
@@ -320,12 +336,23 @@ extension Window {
 // The function is private because it's unsafe. It leaves the window in unbound state
 @MainActor
 private func unbindAndGetBindingDataForNewWindow(_ windowId: UInt32, _ macApp: MacApp, _ workspace: Workspace, window: Window?) async throws -> BindingData {
+    bindingDataForNewWindow(try await newWindowType(windowId, macApp), workspace, window: window)
+}
+
+@MainActor
+private func newWindowType(_ windowId: UInt32, _ macApp: MacApp) async throws -> AxUiElementWindowType {
     let windowLevel = getWindowLevel(for: windowId)
-    var type = try await macApp.getAxUiElementWindowType(windowId, windowLevel)
+    let type = try await macApp.getAxUiElementWindowType(windowId, windowLevel)
     // mur — too small to be a window anyone works in (a browser's link-hover
     // bubble): it never gets a tile (`SmallWindows.swift`).
-    if type != .popup, try await isTooSmallToTile(windowId, macApp) { type = .popup }
-    return switch type {
+    if type != .popup, try await isTooSmallToTile(windowId, macApp) { return .popup }
+    return type
+}
+
+// Unsafe like the one above: it leaves `window` unbound.
+@MainActor
+private func bindingDataForNewWindow(_ type: AxUiElementWindowType, _ workspace: Workspace, window: Window?) -> BindingData {
+    switch type {
         case .popup: BindingData(parent: macosPopupWindowsContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
         // mur — a dialog tiles like any window: only the user floats one.
         case .dialog, .window: unbindAndGetBindingDataForNewTilingWindow(workspace, window: window)
