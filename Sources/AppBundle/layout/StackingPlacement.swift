@@ -831,6 +831,7 @@ func persistWindowStateBeforeQuit() async {
     persistWindowStateTask?.cancel()
     saveLastWorkspaces()
     preferredSizeStore.flush() // the sizes picked last survive the quit
+    closedElsewhere.flush() // and the windows closed elsewhere last
     if isRestoringWindowState { return }
     await persistSweep.waitIdle()
     await persistWindowStateNow()

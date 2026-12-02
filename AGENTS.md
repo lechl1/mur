@@ -388,7 +388,13 @@ loop alive, and both were learned from bugs that looked like layout bugs:
   garbage-collect a window registered after it started asking the apps
   (`MacWindow.registeredSerial`): its answer may be older than the window.
   The log says how long each new window took (`laid out Nms after it was
-  reported`).
+  reported`). The fast path, a full refresh and `getFocusedWindow` often ask
+  for the same new window at once, so **a window registers once**
+  (`SingleFlight` in `MacWindow.getOrRegister`): a second caller waits for
+  the first and takes its window, and does the work itself only if the
+  first failed. Each used to run every step before the duplicate check,
+  taking a `ClosedElsewhere` record apiece (three "opened on" lines in one
+  second for one window).
 
 - **Closing and mouse resizing are fast too.** The same fast path handles a
   window closing, and asks the app again (40ms, 120ms) when it still lists
@@ -578,12 +584,17 @@ matches:
 - one candidate is taken as is; among several, the best match, then the
   most recent close. Each close brings back one window.
 It takes its old spot (`placeReturningWindow`): beside the windows that
-were around it, else at its column and row by index. A closed window
-can't be asked its title, so mur keeps the last one it read
-(`lastKnownWindowTitles`, at registration and every state save).
-The records are kept in `~/.config/mur/closed-elsewhere.json`, written on
-every close and every return, so a mur restarted in between still knows
-them; records older than the span are dropped on load.
+were around it, else at its column and row by index. Only a window that
+will tile takes a record: the type is read first, and a popup takes none
+(`takeClosedElsewhereSpot`), since Brave's link-hover bubble, showing right
+after Brave restarted, matched a closed Brave window on the app alone and
+took its spot. A closed window can't be asked its title, so mur keeps the
+last one it read (`lastKnownWindowTitles`, at registration and every state
+save). The records are kept in `~/.config/mur/closed-elsewhere.json`,
+written half a second after a close or a return (one write for an app
+quitting with ten windows, not ten on the main thread) and at once when
+mur quits (`flush`, beside `PreferredSizes`'), so a mur restarted in
+between still knows them; records older than the span are dropped on load.
 
 **A window that raises its app's count is new, and stays where it opened**
 (`AppInstanceCounts.swift`). Restore mode and a relaunched app both steer
