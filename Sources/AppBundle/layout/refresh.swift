@@ -354,13 +354,47 @@ private func persistIfPlacementsChanged() {
     persistWindowStateSoon()
 }
 
+/// mur — every layout pass gets the next number; the newest is the one
+/// that counts (`layoutPassIsStale`).
+@MainActor private var layoutPassGeneration: UInt64 = 0
+/// The pass the running code belongs to; nil outside `layoutWorkspaces`.
+@TaskLocal private var currentLayoutPass: UInt64?
+
+/// mur — a newer layout pass started while this one waited for an app. A
+/// pass waits on Accessibility (a window's frame, before hiding it), and
+/// passes run outside the refresh queue (`syncWindowsOfApp`, the fill
+/// check), so a command's pass can start and finish in between. The old
+/// one then carried on with what it had decided before: hiding the
+/// windows of the workspace the user had just switched to. A stale pass
+/// stops at its next suspension point instead; the newer one has laid out
+/// everything from the current state.
+@MainActor
+func layoutPassIsStale() -> Bool {
+    currentLayoutPass.map { $0 != layoutPassGeneration } ?? false
+}
+
 @MainActor
 func layoutWorkspaces() async throws {
     defer { persistIfPlacementsChanged() }
+    try await layOutAndHideWorkspaces()
+}
+
+/// `layoutWorkspaces` without saving the placements (the tests' entry).
+@MainActor
+func layOutAndHideWorkspaces() async throws {
+    layoutPassGeneration &+= 1
+    try await $currentLayoutPass.withValue(layoutPassGeneration) {
+        try await layOutAndHideWorkspacesOfThisPass()
+    }
+}
+
+@MainActor
+private func layOutAndHideWorkspacesOfThisPass() async throws {
     if !TrayMenuModel.shared.isEnabled {
         for workspace in Workspace.all {
-            workspace.allLeafWindowsRecursive.forEach { ($0 as! MacWindow).unhideFromCorner() } // todo as!
+            workspace.allLeafWindowsRecursive.forEach { $0.unhideFromCorner() }
             try await workspace.layoutWorkspace() // Unhide tiling windows from corner
+            if layoutPassIsStale() { return }
         }
         return
     }
@@ -393,8 +427,9 @@ func layoutWorkspaces() async throws {
     // to reduce flicker, first unhide visible workspaces, then hide invisible ones
     for monitor in monitors {
         let workspace = monitor.activeWorkspace
-        workspace.allLeafWindowsRecursive.forEach { ($0 as! MacWindow).unhideFromCorner() } // todo as!
+        workspace.allLeafWindowsRecursive.forEach { $0.unhideFromCorner() }
         try await workspace.layoutWorkspace()
+        if layoutPassIsStale() { return }
     }
     for workspace in Workspace.all where !workspace.isVisible {
         let corner = monitorToOptimalHideCorner[workspace.workspaceMonitor.rect.topLeftCorner] ?? .bottomRightCorner
@@ -414,7 +449,9 @@ func layoutWorkspaces() async throws {
             }
         }
         for window in workspace.allLeafWindowsRecursive {
-            try await (window as! MacWindow).hideInCorner(corner) // todo as!
+            if layoutPassIsStale() { return }
+            if workspace.isVisible { break } // shown while this pass waited
+            try await window.hideInCorner(corner)
         }
     }
 }

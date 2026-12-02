@@ -31,6 +31,7 @@ func setUpWorkspacesForTests() {
     moveSizeMemory = MoveSizeMemory()
     joinedColumnMemory = JoinedColumnMemory()
     preferredSizeStore.forgetAll()
+    windowSizeLimits.forgetAll()
 
     for workspace in Workspace.all {
         for child in workspace.children {

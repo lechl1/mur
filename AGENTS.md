@@ -46,10 +46,15 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   (`scheduleFillCheck`) notices a window still bigger than its cell, keeps
   re-asking, and records `StackingLayout.minimumSizes` only when the answer
   is unambiguous: a visible workspace, the same oversized size for ~1.5s,
-  and under 90% of the screen. A wrong minimum is never forgotten and pins
-  the column wide (Spotify once "learned" 2056px and covered the screen),
-  so a slow app or a hidden workspace must not teach one. Then it lays out
-  again. `StackingLayout.laneExtents` (shared by `resolveRect` and `cellAt`)
+  and under 90% of the screen. A wrong minimum is never forgotten while the
+  window lives and pins the column wide (Spotify once "learned" 2056px and
+  covered the screen), so a slow app or a hidden workspace must not teach
+  one. Then it lays out again. Learned minimums and maximums belong to the
+  window, not the workspace (`WindowSizeLimits`, one store every
+  workspace's layout reads): a window moved to another workspace is sized
+  right there at once (kept per workspace, Spotify overlapped its new
+  neighbour ~1.85s while the fill check learned it again), and
+  `garbageCollect` drops a closed window's. `StackingLayout.laneExtents` (shared by `resolveRect` and `cellAt`)
   widens that column to the minimum, taking the room first from empty screen
   (a centred strip grows) and then from the other columns in proportion to
   their widths, never below their own minimums. Stored lane weights are not
@@ -389,6 +394,18 @@ loop alive, and both were learned from bugs that looked like layout bugs:
   (`MacWindow.registeredSerial`): its answer may be older than the window.
   The log says how long each new window took (`laid out Nms after it was
   reported`).
+
+- **A layout pass overtaken by a newer one stops** (`layoutPassIsStale`).
+  `layoutWorkspaces` waits on the apps (a window's frame before hiding it,
+  a floating window's), and passes run outside the refresh queue
+  (`syncWindowsOfApp`, the fill check) where a command's light session
+  doesn't cancel them. So a command's pass could start and finish while an
+  older one waited, and the old one then went on with what it had decided:
+  hiding the windows of the workspace the user had just switched to. Every
+  pass takes the next number; after each wait, a pass that isn't the
+  newest returns (the newer one laid out everything from the current
+  state), and the hide loop skips a workspace that came on screen.
+  `hideInCorner` lives on `Window` so the fake suite runs it.
 
 - **Closing and mouse resizing are fast too.** The same fast path handles a
   window closing, and asks the app again (40ms, 120ms) when it still lists

@@ -188,6 +188,7 @@ extension Window {
     fileprivate func layoutFloatingWindow(_ context: LayoutContext) async throws {
         let workspace = context.workspace
         let windowRect = try await getAxRect() // Probably not idempotent
+        if layoutPassIsStale() { return } // a newer pass placed it
         let currentMonitor = windowRect?.center.monitorApproximation
         if let currentMonitor, let windowRect, workspace != currentMonitor.activeWorkspace {
             let windowTopLeftCorner = windowRect.topLeftCorner
@@ -305,6 +306,13 @@ extension TilingContainer {
 /// it. Bounded by `fillRetryLimit` attempts per target so an app that
 /// physically cannot take the size isn't poked forever.
 @MainActor private var fillAttempts: [WindowId: (target: Rect, count: Int)] = [:]
+/// The window is gone (`MacWindow.garbageCollect`). A check only dropped
+/// its entry when the window had gone by the time it ran.
+@MainActor
+func forgetFillAttempts(_ windowId: WindowId) {
+    fillAttempts.removeValue(forKey: windowId)
+}
+
 private let fillRetryLimit = 2
 private let fillTolerance: CGFloat = 2
 /// A learned minimum at or above this fraction of the screen isn't a

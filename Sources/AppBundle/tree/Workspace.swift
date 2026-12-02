@@ -56,7 +56,7 @@ final class Workspace: TreeNode, NonLeafTreeNodeObject, Hashable, Comparable {
         if let existing = _stackingLayout { return existing }
         let mon = workspaceMonitor.visibleRectPaddedByOuterGaps
         let orientation = LayoutOrientation.forMonitor(width: mon.width, height: mon.height)
-        let layout = StackingLayout(shape: LayoutShape(orientation: orientation, lanes: 6))
+        let layout = StackingLayout(shape: LayoutShape(orientation: orientation, lanes: 6), sizeLimits: windowSizeLimits)
         _stackingLayout = layout
         return layout
     }
