@@ -266,7 +266,7 @@ private func mountInStackingLayout(_ window: Window, in workspace: Workspace) ->
 /// each workspace's grid at once, preserving relative lane/row order.
 @MainActor
 func restoreWindowStateOnRegister(_ window: Window) {
-    guard config.experimentalStackingLayout else { return }
+    guard config.experimentalStackingLayout, needsCoordinatedRestore(window) else { return }
     // Placed from a layout template: that cell is the one the user asked for.
     if templatePlacedIds.remove(window.windowId) != nil { return }
     pendingRestoreIds.insert(window.windowId)
@@ -282,6 +282,23 @@ func restoreWindowStateOnRegister(_ window: Window) {
         if Task.isCancelled { return }
         await runCoordinatedRestore()
     }
+}
+
+/// mur — whether a just-registered window goes through the coordinated
+/// restore. Not a popup: it never gets a tile, so there is nothing to
+/// restore, and a browser's hover bubble registers several times a second —
+/// each run used to save the window memory, restart the persist ladder and
+/// lay out and refresh everything.
+@MainActor
+func needsCoordinatedRestore(_ window: Window) -> Bool {
+    !(window.parent is MacosPopupWindowsContainer)
+}
+
+/// Whether a coordinated restore has anything to do. The first one always
+/// runs (it starts restore mode and relaunches the saved terminal
+/// sessions); a later one with no window left to restore is skipped.
+func coordinatedRestoreHasWork(batch: Set<WindowId>, isFirst: Bool) -> Bool {
+    isFirst || !batch.isEmpty
 }
 
 /// The pending windows the coordinated restore may put in the grid: not the
@@ -306,6 +323,7 @@ func windowsToRestore(_ pending: Set<WindowId>) -> Set<WindowId> {
 private func runCoordinatedRestore() async {
     let ids = windowsToRestore(pendingRestoreIds)
     pendingRestoreIds = []
+    guard coordinatedRestoreHasWork(batch: ids, isFirst: restoreModeDeadline == nil) else { return }
 
     // mur — RESTORE IS A WINDOW OF TIME, NOT ONE BATCH (naru's
     // `RESTORE_SETTLE`). The first coordinated restore is the startup batch —
@@ -735,15 +753,51 @@ func movedByUser(_ event: RefreshSessionEvent, before: [WindowId: String], after
 /// instead of drifting from it.
 @MainActor private var persistWindowStateTask: Task<Void, Never>?
 
+/// mur — runs `work` one at a time, never cancelled by a new request: a
+/// request while it runs queues ONE follow-up run, as the refresh loop
+/// does. Cancelling a running sweep made every later `window.title` in it
+/// answer "" (the Task was cancelled), and the sweep went on to save
+/// entries keyed by a blank title, turning the real ones into ghosts.
+@MainActor
+final class CoalescingRunner {
+    private let work: @MainActor () async -> Void
+    private var running: Task<Void, Never>?
+    private var queued = false
+
+    init(_ work: @escaping @MainActor () async -> Void) { self.work = work }
+
+    func request() {
+        if running != nil {
+            queued = true
+            return
+        }
+        running = Task { @MainActor in
+            repeat {
+                queued = false
+                await work()
+            } while queued && !Task.isCancelled
+            running = nil
+        }
+    }
+
+    /// Wait for the run in flight (and its follow-up), if any.
+    func waitIdle() async {
+        while let task = running { await task.value }
+    }
+}
+
+@MainActor private let persistSweep = CoalescingRunner { await persistWindowStateNow() }
+
 /// Debounced full sweep. Safe to call from every command; the last call in
-/// a burst wins.
+/// a burst wins. Only the wait is cancelled: a sweep already running
+/// finishes, and one more follows it (`CoalescingRunner`).
 @MainActor
 func persistWindowStateSoon() {
     persistWindowStateTask?.cancel()
     persistWindowStateTask = Task { @MainActor in
         try? await Task.sleep(nanoseconds: 400_000_000)
         if Task.isCancelled { return }
-        await persistWindowStateNow()
+        persistSweep.request()
     }
 }
 
@@ -759,7 +813,7 @@ func persistWindowStateAfterOpen() {
         for delaySeconds in [1.0, 5.0, 15.0] {
             try? await Task.sleep(nanoseconds: UInt64(delaySeconds * 1_000_000_000))
             if Task.isCancelled { return }
-            await persistWindowStateNow()
+            persistSweep.request()
         }
     }
 }
@@ -774,9 +828,12 @@ func persistWindowStateBeforeQuit() async {
     saveLastWorkspaces()
     preferredSizeStore.flush() // the sizes picked last survive the quit
     if isRestoringWindowState { return }
+    await persistSweep.waitIdle()
     await persistWindowStateNow()
 }
 
+/// The sweep itself. A cancelled task reads every title as "", so it gives
+/// up before saving anything once cancelled (quitting may still cancel).
 @MainActor
 func persistWindowStateNow() async {
     for workspace in Workspace.all {
@@ -785,13 +842,16 @@ func persistWindowStateNow() async {
             guard let window = Window.get(byId: windowId) else { continue }
             let title = (try? await window.title) ?? ""
             if !title.isEmpty, Window.get(byId: windowId) != nil { lastKnownWindowTitles[windowId] = title }
+            if Task.isCancelled { return }
             windowMemory.remember(
                 appId: window.app.rawAppBundleId ?? "", title: title,
                 workspace: workspace.name, shape: layout.shape, span: span,
             )
         }
     }
+    if Task.isCancelled { return }
     windowMemory.save()
     await captureArrangement()
+    if Task.isCancelled { return }
     await captureAllTerminalSessions()
 }

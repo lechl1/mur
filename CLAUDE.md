@@ -592,6 +592,26 @@ like any other; otherwise the next restart undid it. Quitting saves the
 screen first (`persistWindowStateBeforeQuit`): a debounced save still
 pending died with the process.
 
+**A popup never runs the restore** (`needsCoordinatedRestore`), and a
+batch with no window left in it runs only if it is the first
+(`coordinatedRestoreHasWork`). Brave's hover bubble registers several
+times a second, and each one used to save the window memory, restart the
+persist ladder, lay out and refresh everything. `WindowMemory.save()`
+writes only when an entry changed (an unchanged one's `lastSeen` date at
+most daily), and `prune` keeps each app's `maxEntriesPerApp` (64) most
+recently seen entries, none older than 30 days: every tab title a browser
+ever had stayed in the file (1.9MB, half of it Brave). Version-4 files,
+without dates, still load.
+
+**A save sweep is never cancelled** (`CoalescingRunner`). A new request
+cancels only the debounce wait; a sweep already running finishes and ONE
+more follows, as the refresh loop does. A cancelled task reads every
+`window.title` as "", and the cancelled sweep went on to save entries
+keyed by a blank title, turning the arrangement's real entries into
+ghosts. The sweep (`persistWindowStateNow`, `captureArrangement`,
+`captureAllTerminalSessions`) still gives up before any save once
+cancelled.
+
 **Windows macOS reopened at login are restored too** (`LoginRestore.swift`).
 With "Reopen windows when logging back in", loginwindow relaunches the last
 session's apps in a burst right after login, and mur, starting at login

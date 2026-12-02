@@ -466,5 +466,8 @@ func captureArrangement() async {
             ids[workspace.name] = idCols
         }
     }
+    // Cancelled, every title above read as "": blank identities would
+    // turn the real entries into ghosts.
+    if Task.isCancelled { return }
     arrangementStore.update(live: live, ids: ids, restoring: isRestoringWindowState)
 }

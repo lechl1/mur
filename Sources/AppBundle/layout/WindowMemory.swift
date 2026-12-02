@@ -101,7 +101,26 @@ struct WindowMemoryEntry: Codable, Equatable {
 
 final class WindowMemory {
     private var entries: [LayoutShape: [WindowMemoryKey: StoredWindowState]] = [:]
+    /// mur — when each entry was last remembered. Kept beside the states
+    /// (not in `StoredWindowState`) so remembering an unchanged window
+    /// doesn't count as a change. Entries from a file written before dates
+    /// were kept have none and count as the oldest.
+    private var lastSeen: [LayoutShape: [WindowMemoryKey: Date]] = [:]
+    /// Whether anything changed since the last load or save: `save()` writes
+    /// only then. The file grew to megabytes, and every popup registration
+    /// rewrote it (`runCoordinatedRestore`).
+    private var dirty = false
     private let storeURL: URL
+
+    /// mur — the memory is pruned (`prune`) to at most this many entries
+    /// per app, the most recently seen first. A browser's every tab title
+    /// used to stay forever: 3719 Brave entries of 7309.
+    static let maxEntriesPerApp = 64
+    /// … and to entries seen within this span.
+    static let forgetAfter: TimeInterval = 30 * 24 * 3600
+    /// An unchanged entry's date is refreshed on disk at most this often,
+    /// so the sweep after every move doesn't rewrite the file for it.
+    static let lastSeenResolution: TimeInterval = 24 * 3600
 
     init(storeURL: URL = WindowMemory.defaultStoreURL()) {
         self.storeURL = storeURL
@@ -182,11 +201,39 @@ final class WindowMemory {
     // MARK: mutation
 
     /// Remember the window as TILED at `span` in `workspace`.
-    func remember(appId: String, title: String, workspace: String, shape: LayoutShape, span: TileSpan) {
+    func remember(appId: String, title: String, workspace: String, shape: LayoutShape, span: TileSpan, now: Date = .now) {
         let key = WindowMemoryKey(appId: appId, windowTitle: title)
-        var byShape = entries[shape] ?? [:]
-        byShape[key] = StoredWindowState(floating: false, span: span, workspace: workspace)
-        entries[shape] = byShape
+        let state = StoredWindowState(floating: false, span: span, workspace: workspace)
+        if entries[shape]?[key] != state {
+            entries[shape, default: [:]][key] = state
+            dirty = true
+        }
+        let seen = lastSeen[shape]?[key]
+        if seen.map({ now.timeIntervalSince($0) >= Self.lastSeenResolution }) ?? true { dirty = true }
+        lastSeen[shape, default: [:]][key] = now
+    }
+
+    /// mur — forget entries not seen for `forgetAfter`, and keep at most
+    /// `maxEntriesPerApp` per app (across shapes), the most recent ones.
+    /// Undated entries (an older file) sort oldest but aren't expired by
+    /// age: they have no age to go by.
+    func prune(now: Date = .now) {
+        var byApp: [String: [(shape: LayoutShape, key: WindowMemoryKey, seen: Date?)]] = [:]
+        for (shape, byKey) in entries {
+            for key in byKey.keys {
+                byApp[key.appId, default: []].append((shape, key, lastSeen[shape]?[key]))
+            }
+        }
+        for (_, list) in byApp {
+            let ranked = list.sorted { ($0.seen ?? .distantPast) > ($1.seen ?? .distantPast) }
+            for (i, item) in ranked.enumerated() {
+                let expired = item.seen.map { now.timeIntervalSince($0) > Self.forgetAfter } ?? false
+                guard expired || i >= Self.maxEntriesPerApp else { continue }
+                entries[item.shape]?[item.key] = nil
+                lastSeen[item.shape]?[item.key] = nil
+                dirty = true
+            }
+        }
     }
 
     // MARK: persistence
@@ -203,31 +250,43 @@ final class WindowMemory {
         // because the value is reached through a decoded aggregate.
         let key: WindowMemoryKey
         let entry: WindowMemoryEntry
+        /// Absent in files written before version 5.
+        let lastSeen: Date?
     }
 
     func load() {
         guard let data = try? Data(contentsOf: storeURL) else { return }
         guard let decoded = try? JSONDecoder().decode(OnDisk.self, from: data) else { return }
         var rebuilt: [LayoutShape: [WindowMemoryKey: StoredWindowState]] = [:]
+        var seen: [LayoutShape: [WindowMemoryKey: Date]] = [:]
         for keyed in decoded.entries {
-            var byShape = rebuilt[keyed.entry.shape] ?? [:]
-            byShape[keyed.key] = keyed.entry.state
-            rebuilt[keyed.entry.shape] = byShape
+            rebuilt[keyed.entry.shape, default: [:]][keyed.key] = keyed.entry.state
+            if let date = keyed.lastSeen { seen[keyed.entry.shape, default: [:]][keyed.key] = date }
         }
         entries = rebuilt
+        lastSeen = seen
+        dirty = false
+        prune() // an oversized file is cut down on its next save
     }
 
-    func save() {
+    /// Write the memory if it changed since it was loaded or last saved.
+    /// Returns whether it wrote.
+    @discardableResult
+    func save() -> Bool {
+        guard dirty else { return false }
+        prune()
+        dirty = false
         var flat: [Keyed] = []
         for (shape, byKey) in entries {
             for (key, state) in byKey {
-                flat.append(Keyed(key: key, entry: WindowMemoryEntry(shape: shape, state: state)))
+                flat.append(Keyed(key: key, entry: WindowMemoryEntry(shape: shape, state: state), lastSeen: lastSeen[shape]?[key]))
             }
         }
-        let payload = OnDisk(version: 4, entries: flat)
+        let payload = OnDisk(version: 5, entries: flat)
         let dir = storeURL.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        guard let data = try? JSONEncoder().encode(payload) else { return }
+        guard let data = try? JSONEncoder().encode(payload) else { return false }
         try? data.write(to: storeURL, options: .atomic)
+        return true
     }
 }

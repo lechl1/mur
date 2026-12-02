@@ -183,6 +183,7 @@ func captureAllTerminalSessions() async {
     }
     // Only the cwds that have a terminal open now are rewritten; a cwd whose
     // windows are all gone keeps its sessions (see the close handling below).
+    if Task.isCancelled { return } // every title above read as ""
     for (cwd, sessions) in open { terminalSessionStore.replace(cwd: cwd, with: sessions) }
     terminalSessionStore.save()
 }
