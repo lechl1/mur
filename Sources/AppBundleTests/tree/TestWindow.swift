@@ -51,8 +51,16 @@ final class TestWindow: Window, CustomStringConvertible {
     override var isMacosMinimized: Bool { get async { axInfo?.isMinimized == true } }
     override var isMacosFullscreen: Bool { get async { axInfo?.isFullscreen == true } }
 
+    /// Runs (and is dropped) before the next frame read: an app slow to
+    /// answer, so a test can act while the caller waits on it.
+    var beforeNextAxRead: (@MainActor () async -> Void)?
+
     @MainActor override func getAxRect() async throws -> Rect? { // todo change to not Optional
-        axInfo?.frame.map { Rect(topLeftX: $0.minX, topLeftY: $0.minY, width: $0.width, height: $0.height) }
+        if let wait = beforeNextAxRead {
+            beforeNextAxRead = nil
+            await wait()
+        }
+        return axInfo?.frame.map { Rect(topLeftX: $0.minX, topLeftY: $0.minY, width: $0.width, height: $0.height) }
     }
 
     override func getAxSize() async throws -> CGSize? { axInfo?.frame?.size }
