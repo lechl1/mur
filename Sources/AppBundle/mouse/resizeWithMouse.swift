@@ -129,6 +129,12 @@ private func resizeWithMouse(_ window: Window) async throws { // todo cover with
                     if let lw = result.laneWeights {
                         workspace.stackingLayout.setLaneWeights(lw)
                     }
+                    // A learned minimum held a column back: ask its windows
+                    // again. One that takes less gives way on the next event.
+                    if !result.heldWindows.isEmpty {
+                        let layout = workspace.stackingLayout
+                        fireAndForget { @MainActor in _ = await probeLearnedMinimums(result.heldWindows, layout: layout) }
+                    }
                     // The sizes the user wants for this shape.
                     preferredSizeStore.learn(workspace.stackingLayout)
                     // mur — advance the baseline to the currently sampled

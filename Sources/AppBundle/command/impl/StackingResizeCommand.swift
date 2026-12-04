@@ -104,14 +104,34 @@ struct StackingResizeCommand: Command {
 
         if isLaneAxis {
             // The other columns give or take the difference (matches the mouse resize).
-            StackingResize.resizeLaneWidth(
-                layout: layout,
-                lane: current.lane0,
-                signum: signum,
-                step: StackingResize.keyStep(config.resizeStep),
-                axis: laneAxis(of: workspace),
-                divisions: StackingResize.keyGridDivisions,
-            )
+            let press = {
+                StackingResize.resizeLaneWidth(
+                    layout: layout,
+                    lane: current.lane0,
+                    signum: signum,
+                    step: StackingResize.keyStep(config.resizeStep),
+                    axis: laneAxis(of: workspace),
+                    divisions: StackingResize.keyGridDivisions,
+                )
+            }
+            let weightsBefore = (0 ..< shape.lanes).map { layout.laneWeight(lane: $0) }
+            let sharesBefore = layout.laneResizeShares
+            let held = press()
+            // A learned minimum held a column back: ask its windows again,
+            // and if one takes less, make the press again from where it began.
+            if !held.isEmpty {
+                let weightsAfter = (0 ..< shape.lanes).map { layout.laneWeight(lane: $0) }
+                fireAndForget { @MainActor in
+                    guard await probeLearnedMinimums(held, layout: layout) else { return }
+                    // Another press or layout since: its widths stand.
+                    guard (0 ..< shape.lanes).map({ layout.laneWeight(lane: $0) }) == weightsAfter else { return }
+                    layout.setLaneWeights(weightsBefore)
+                    layout.laneResizeShares = sharesBefore
+                    press()
+                    preferredSizeStore.learn(layout)
+                    try await layoutWorkspaces()
+                }
+            }
         } else {
             StackingResize.resizeSlot(
                 layout: layout,
@@ -279,6 +299,9 @@ extension StackingResize {
     /// `fillThreshold` up it fills, so shrinking jumps below that).
     /// `axis` (the lane axis's length and the gap between columns) puts
     /// the columns' minimums in (`setLaneWidth`); without it they're left out.
+    /// Returns the windows a learned minimum held back
+    /// (`heldByLearnedMinimums`), for the caller to ask again.
+    @discardableResult
     static func resizeLaneWidth(
         layout: StackingLayout,
         lane: Int,
@@ -286,9 +309,9 @@ extension StackingResize {
         step: CGFloat = 0.1,
         axis: (full: CGFloat, innerGap: CGFloat)? = nil,
         divisions: Int? = nil,
-    ) {
+    ) -> [WindowId: CGFloat] {
         let used = layout.usedLanes
-        guard lane >= 0, lane < layout.shape.lanes, let idx = used.firstIndex(of: lane) else { return }
+        guard lane >= 0, lane < layout.shape.lanes, let idx = used.firstIndex(of: lane) else { return [:] }
         var weights: [CGFloat] = []
         for l in 0 ..< layout.shape.lanes { weights.append(layout.laneWeight(lane: l)) }
         let before = weights
@@ -311,10 +334,19 @@ extension StackingResize {
             }
         }
         let shares = sharesOfOthers(layout, lanes: lane ... lane, used: used, weights: before, screen: screen)
+        var held: [WindowId: CGFloat] = [:]
+        if let screen, let axis {
+            let usable = axis.full - max(0, CGFloat(used.count - 1)) * axis.innerGap
+            held = heldByLearnedMinimums(
+                layout, weights: before, used: used, lanes: lane ... lane,
+                width: next, screen: screen, shares: shares, usable: usable,
+            )
+        }
         setLaneWidth(&weights, used: used, lanes: lane ... lane, width: next, screen: screen, shares: shares)
-        guard zip(before, weights).contains(where: { abs($0 - $1) > 1e-6 }) else { return }
+        guard zip(before, weights).contains(where: { abs($0 - $1) > 1e-6 }) else { return held }
         layout.setLaneWeights(weights)
         layout.laneResizeShares = LaneResizeShares(lanes: lane ... lane, used: used, shares: shares, weights: weights)
+        return held
     }
 
     /// Repair-floor pass: force every used weight to at least `minPer`,

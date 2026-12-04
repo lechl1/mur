@@ -52,6 +52,9 @@ enum StackingResize {
         let slotWeights: [CGFloat]?
         /// New lane-weights vector for the whole layout (nil if no lane-axis drag).
         let laneWeights: [CGFloat]?
+        /// The windows a learned minimum held back, with the width the
+        /// drag wanted for them (`heldByLearnedMinimums`).
+        var heldWindows: [WindowId: CGFloat] = [:]
 
         var isEmpty: Bool { slotWeights == nil && laneWeights == nil }
     }
@@ -133,6 +136,7 @@ enum StackingResize {
         // strip fills the screen. A lone column has no one to trade with:
         // it takes the width outright and fit-or-center re-centres it.
         var resultLaneWeights: [CGFloat]? = nil
+        var heldWindows: [WindowId: CGFloat] = [:]
         if (laneLow || laneHigh), sample.layout.usedLanes.contains(span.lane0) {
             let used = sample.layout.usedLanes
             // Any lane-axis edge resizes the column — including the OUTER
@@ -147,6 +151,12 @@ enum StackingResize {
                 let screen = onScreen(sample.layout, used: used, laneAxisFull: laneAxisExtent, innerGap: sample.innerGap)
                 let lanes = span.lane0 ... span.lane1
                 let shares = sharesOfOthers(sample.layout, lanes: lanes, used: used, weights: weights, screen: screen)
+                if let screen {
+                    heldWindows = heldByLearnedMinimums(
+                        sample.layout, weights: weights, used: used, lanes: lanes,
+                        width: newExtent / usable, screen: screen, shares: shares, usable: usable,
+                    )
+                }
                 setLaneWidth(&weights, used: used, lanes: lanes, width: newExtent / usable, screen: screen, shares: shares)
                 sample.layout.laneResizeShares = LaneResizeShares(lanes: lanes, used: used, shares: shares, weights: weights)
                 resultLaneWeights = weights
@@ -157,6 +167,7 @@ enum StackingResize {
             slotLane: resultSlotLane,
             slotWeights: resultSlotWeights,
             laneWeights: resultLaneWeights,
+            heldWindows: heldWindows,
         )
         return result.isEmpty ? nil : result
     }
@@ -266,6 +277,45 @@ enum StackingResize {
         for l in span { weights[l] = newSpan / count }
         if let shares { for l in others { weights[l] = shares[l, default: 0] } }
         shareInProportion(&weights, lanes: others, room: total - newSpan, floors: floors)
+    }
+
+    /// The windows whose LEARNED minimum (`minimumSizes`) holds this resize
+    /// back, each with the width (points along the lane axis) the resize
+    /// would give its column without it. The same resize as `setLaneWidth`,
+    /// run again with only the floor every window has (`minimumWindowWidth`):
+    /// a column that comes out narrower is held by a minimum the fill check
+    /// learned, and a learned minimum can be wrong. Brave, busy for a
+    /// moment, was learned 968pt wide, takes 600pt, and its column never
+    /// gave the room another column was grown into. `probeLearnedMinimums`
+    /// asks those windows again.
+    static func heldByLearnedMinimums(
+        _ layout: StackingLayout,
+        weights: [CGFloat],
+        used: [Int],
+        lanes: ClosedRange<Int>,
+        width: CGFloat,
+        screen: OnScreen,
+        shares: [Int: CGFloat]?,
+        usable: CGFloat,
+    ) -> [WindowId: CGFloat] {
+        guard usable > 0, used.count == screen.minimums.count else { return [:] }
+        let landscape = layout.shape.orientation == .landscape
+        let floor = landscape ? layout.sharedMinimumWidth(count: used.count, usable: usable) / usable : 0
+        var held = weights
+        setLaneWidth(&held, used: used, lanes: lanes, width: width, screen: screen, shares: shares)
+        var free = weights
+        let floorOnly = OnScreen(widths: screen.widths, minimums: screen.minimums.map { min($0, floor) })
+        setLaneWidth(&free, used: used, lanes: lanes, width: width, screen: floorOnly, shares: shares)
+        var result: [WindowId: CGFloat] = [:]
+        for lane in used where free[lane] < held[lane] - 1e-6 {
+            let wanted = free[lane] * usable
+            for id in layout.windows(in: lane) {
+                guard let span = layout.placements[id], span.lane0 == span.lane1, let size = layout.minimumSizes[id],
+                      (landscape ? size.width : size.height) > wanted + 1 else { continue }
+                result[id] = wanted
+            }
+        }
+        return result
     }
 
     /// Scale `lanes` in proportion to fill `room`, pinning each one that

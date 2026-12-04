@@ -17,11 +17,25 @@ final class WindowSizeLimits {
     /// `.infinity` where nothing is known.
     private(set) var maximumSizes: [WindowId: CGSize] = [:]
 
-    /// Only ever raised.
+    /// Only ever raised by the fill check; a resize can lower it
+    /// (`relearnMinimum`).
     func raiseMinimumSize(_ windowId: WindowId, to size: CGSize) {
         let old = minimumSizes[windowId] ?? .zero
         minimumSizes[windowId] = CGSize(width: max(old.width, size.width), height: max(old.height, size.height))
     }
+
+    /// A resize asked the window again (`probeLearnedMinimums`) and it took
+    /// less than its learned minimum along the lane axis (width in
+    /// landscape, height in portrait): that component becomes `value`, 0
+    /// for none.
+    func relearnMinimum(_ windowId: WindowId, landscape: Bool, to value: CGFloat) {
+        guard let old = minimumSizes[windowId] else { return }
+        let new = landscape ? CGSize(width: value, height: old.height) : CGSize(width: old.width, height: value)
+        minimumSizes[windowId] = new.width > 0 || new.height > 0 ? new : nil
+    }
+
+    /// When a resize last asked each window again (`probeLearnedMinimums`).
+    var probedAt: [WindowId: Date] = [:]
 
     /// Only ever lowered.
     func lowerMaximumSize(_ windowId: WindowId, to size: CGSize) {
@@ -33,11 +47,13 @@ final class WindowSizeLimits {
     func forget(_ windowId: WindowId) {
         minimumSizes.removeValue(forKey: windowId)
         maximumSizes.removeValue(forKey: windowId)
+        probedAt.removeValue(forKey: windowId)
     }
 
     func forgetAll() {
         minimumSizes = [:]
         maximumSizes = [:]
+        probedAt = [:]
     }
 }
 

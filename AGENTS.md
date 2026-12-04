@@ -61,6 +61,19 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   touched. Only the lane-axis component counts (width in landscape, height in
   portrait). The layout overview HUD (`StackingHud`) draws columns from
   `laneExtents` too, never from the raw weights, so it matches the screen.
+  **A resize a learned minimum holds back asks the window again**
+  (`LearnedMinimumProbe.swift`). The stability rule still lets a busy app
+  teach a wrong one: Brave, while a window of it opened and closed every
+  second, was learned 968pt wide, takes 600pt, and its column never gave
+  creeper the room it was grown into. So a resize, by keys or mouse, that
+  a column's learned minimum stops (`heldByLearnedMinimums`: the same
+  resize again with only `minimum-window-width` as floor comes out
+  narrower) sends those windows the width it wants and reads back: less
+  than the learned minimum lowers it to what was taken, or drops it when
+  all was taken, and the key press is made again from where it began. A
+  real minimum answers itself and nothing moves. Each window is asked at
+  most once a second (`learnedMinimumProbeInterval`), so a drag pressing
+  on it doesn't write it on every event.
 - **Resizing a column trades with the others.** Shrinking a column grows the
   other columns and growing one shrinks them, in proportion to their widths,
   so the strip FILLS the screen (`StackingResize.setLaneWidth`, shared by the
