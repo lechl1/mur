@@ -66,9 +66,13 @@ final class MacWindow: Window {
         // bubble, after Brave restarted) took a real window's spot.
         let title = isStartup ? nil : try? await macApp.getAxTitle(windowId)
         let type = try await newWindowType(windowId, macApp)
+        // mur — an alert (Ghostty's "review windows before quitting?")
+        // floats from the start: a prompt, not a window to work in
+        // (`isAlertHeuristic`).
+        let isAlert = type == .popup ? false : try await macApp.isAlert(windowId)
         // atomic synchronous section, from here: a record taken is used
         if let existing = allWindowsMap[windowId] { return existing }
-        if !isStartup, workspace == focus.workspace,
+        if !isStartup, !isAlert, workspace == focus.workspace,
            let spot = takeClosedElsewhereSpot(windowType: type, app: ClosedElsewhere.AppIdentity(macApp), title: title)
         {
             returningWindowSpots[windowId] = spot
@@ -79,7 +83,8 @@ final class MacWindow: Window {
         // wrong workspace" reports: asking mur afterwards can't tell.
         if !isStartup {
             let count = isNewInstance ? ", new window (\(appInstanceCounts.count(macApp.rawAppBundleId ?? "") + 1) open)" : ""
-            unsafe fputs("mur: \(Date.now.formatted(.iso8601)) window \(windowId) (\(macApp.rawAppBundleId ?? "?")) opened on \(workspace.name): \(why)\(count)\n", stderr)
+            let floats = isAlert ? ", floating: an alert" : ""
+            unsafe fputs("mur: \(Date.now.formatted(.iso8601)) window \(windowId) (\(macApp.rawAppBundleId ?? "?")) opened on \(workspace.name): \(why)\(count)\(floats)\n", stderr)
         }
         let data = bindingDataForNewWindow(type, workspace, window: nil)
         let window = MacWindow(windowId, macApp, lastFloatingSize: rect?.size, parent: data.parent, adaptiveWeight: data.adaptiveWeight, index: data.index)
@@ -89,6 +94,10 @@ final class MacWindow: Window {
         window.registeredSerial = registrationSerial
         if let appId = macApp.rawAppBundleId { appInstanceCounts.opened(appId) }
         if isNewInstance { newInstanceWindowIds.insert(windowId) }
+        if isAlert {
+            explicitlyFloatingWindowIds.insert(windowId)
+            window.bindAsFloatingWindow(to: workspace)
+        }
         // mur — a window a mur that didn't clean up left parked off screen.
         if isStartup { reclaimParkedWindow(window, rect: rect) }
 

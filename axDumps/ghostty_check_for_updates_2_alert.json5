@@ -79,5 +79,6 @@
   ],
   "Aero.treeNodeParent" : "Optional(AppBundle.Workspace)",
   "Aero.windowLevel" : 8,
-  "Aero.workspace" : "M"
+  "Aero.workspace" : "M",
+  "Mur.isAlert" : true
 }

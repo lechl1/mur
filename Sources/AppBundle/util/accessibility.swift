@@ -243,10 +243,16 @@ enum Ax {
         key: kAXDocumentAttribute,
         getter: { $0 as? String },
     )
-    // static let modalAttr = ReadableAttrImpl<Bool>(
-    //     key: kAXModalAttribute,
-    //     getter: { $0 as? Bool },
-    // )
+    // mur — `isAlertHeuristic`: an AppKit alert (`NSAlert`) is a modal
+    // `AXDialog` described as "alert".
+    static let modalAttr = ReadableAttrImpl<Bool>(
+        key: kAXModalAttribute,
+        getter: { $0 as? Bool },
+    )
+    static let descriptionAttr = ReadableAttrImpl<String>(
+        key: kAXDescriptionAttribute,
+        getter: { $0 as? String },
+    )
     static let enabledAttr = ReadableAttrImpl<Bool>(
         key: kAXEnabledAttribute,
         getter: { $0 as? Bool },

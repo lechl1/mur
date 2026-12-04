@@ -1,5 +1,5 @@
 # https://github.com/nicklockwood/SwiftFormat/blob/main/Rules.md
---exclude ./ShellParserGenerated
+--exclude ./ShellParserGenerated,./Sources/AppBundle/config/defaultConfigGenerated.swift
 --indentcase true
 --patternlet inline
 --indentstrings true

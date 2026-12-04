@@ -274,7 +274,14 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   (`pruneStackingLayout`). `on-window-detected` runs before the
   registration mount, and the registration mount, then the restore, put a
   System Settings window its rule had just floated back in a cell.
-  `layout tiling` and `stacking-place` take it back out. mur never floats on
+  `layout tiling` and `stacking-place` take it back out. One kind of
+  window floats from the start, as if the user had floated it: an **AppKit
+  alert** (`isAlertHeuristic`: a modal `AXDialog` described as "alert"),
+  such as Ghostty's "review windows before quitting?" prompt, which used
+  to take a column as a terminal. Its other prompts (close, quit, unsafe
+  paste) are sheets on the terminal window and never reach mur. A modal
+  dialog that isn't an alert (IntelliJ's native Open panel) still tiles.
+  Otherwise mur never floats on
   its own judgement: there is no float-by-default app list, no dialog float,
   and no "non-resizable" auto-float — that one measured a window once,
   floated it, and then floated every later window of its app, which left

@@ -93,6 +93,20 @@ extension AxUiElementMock {
         return false
     }
 
+    /// mur — an AppKit alert (`NSAlert` run on its own, not as a sheet): a
+    /// modal `AXDialog` whose description is "alert". Ghostty asks with one
+    /// before quitting ("You have 10 windows with running processes…",
+    /// recorded live) and after checking for updates
+    /// (`axDumps/ghostty_check_for_updates_2_alert.json5`). Modal alone
+    /// isn't enough: IntelliJ's native Open panel and Xcode's "installing
+    /// components" window are modal dialogs too, and stay tiled. A
+    /// localized description doesn't match, and the alert tiles as before.
+    func isAlertHeuristic() -> Bool {
+        get(Ax.subroleAttr) == kAXDialogSubrole &&
+            get(Ax.modalAttr) == true &&
+            get(Ax.descriptionAttr) == "alert"
+    }
+
     /// Alternative name: !isPopup
     ///
     /// Why do we need to filter out non-windows?
