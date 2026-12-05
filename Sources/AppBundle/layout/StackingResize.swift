@@ -101,12 +101,15 @@ enum StackingResize {
                 laneAxisExtent = sample.available.height
         }
 
-        // -- slot-axis resize: the other rows give or take -----------
-        // As for columns, and as the keyboard does (`resizeSlot`): the
-        // dragged rows' new height comes from their new rendered extent,
-        // and every other row of the column gives or takes the difference
-        // in proportion (`setSlotFraction`) — not only the neighbour at
-        // the dragged edge. For multi-lane spans, slot weights are
+        // -- slot-axis resize: the rows beyond the dragged edge give or take
+        // The dragged rows' new height comes from their new rendered
+        // extent, and the rows on the side of the dragged edge (below it
+        // for the bottom edge, above it for the top) give or take the
+        // difference in proportion (`setSlotFraction`); the rows on the
+        // other side keep their heights, so the window's other edge stays
+        // put and the dragged one follows the cursor. Dragging an edge
+        // with no row beyond it (the column's own top or bottom) trades
+        // with every other row, as the keyboard does. For multi-lane spans, slot weights are
         // read/written on `lane0` (canonical); resolveRect uses lane0's
         // slot weights too, so the visual feedback stays consistent.
         var resultSlotLane: Int? = nil
@@ -122,18 +125,30 @@ enum StackingResize {
                 if total > 0 && usable > 0 {
                     let newExtent = orientation == .landscape
                         ? sample.currentRect.height : sample.currentRect.width
-                    setSlotFraction(&weights, slots: span.slot0 ... span.slot1, fraction: newExtent / usable)
+                    let side = slotLow == slotHigh ? nil
+                        : (0 ..< slots).filter { slotHigh ? $0 > span.slot1 : $0 < span.slot0 }
+                    setSlotFraction(
+                        &weights, slots: span.slot0 ... span.slot1, fraction: newExtent / usable,
+                        others: side?.isEmpty == false ? side : nil,
+                    )
                     resultSlotLane = lane
                     resultSlotWeights = weights
                 }
             }
         }
 
-        // -- lane-axis resize: the other columns give or take --------
+        // -- lane-axis resize: the columns beyond the dragged edge give or take
         // The dragged column's new width comes from its new rendered
-        // extent; what it gains or loses the other used columns give or
-        // take, in proportion to their widths (`setLaneWidth`), so the
-        // strip fills the screen. A lone column has no one to trade with:
+        // extent; what it gains or loses the used columns on the side of
+        // the dragged edge (right of it for the right edge, left for the
+        // left) give or take, in proportion to their widths
+        // (`setLaneWidth`), so the strip fills the screen. The columns on
+        // the other side keep their widths on screen: the window's other
+        // edge stays where it is and the dragged edge stays under the
+        // cursor. Both sides used to give, so the whole window slid away
+        // from the pointer. An edge with no column beyond it (the outer
+        // edge of an end column) trades with every other column, as the
+        // keyboard does. A lone column has no one to trade with:
         // it takes the width outright and fit-or-center re-centres it.
         var resultLaneWeights: [CGFloat]? = nil
         var heldWindows: [WindowId: CGFloat] = [:]
@@ -150,15 +165,25 @@ enum StackingResize {
                     ? sample.currentRect.width : sample.currentRect.height
                 let screen = onScreen(sample.layout, used: used, laneAxisFull: laneAxisExtent, innerGap: sample.innerGap)
                 let lanes = span.lane0 ... span.lane1
-                let shares = sharesOfOthers(sample.layout, lanes: lanes, used: used, weights: weights, screen: screen)
+                let side = laneLow == laneHigh ? nil
+                    : used.filter { laneHigh ? $0 > span.lane1 : $0 < span.lane0 }
+                let others = side?.isEmpty == false ? side : nil
+                let shares = sharesOfOthers(
+                    sample.layout, lanes: lanes, used: used, weights: weights, screen: screen, others: others,
+                )
                 if let screen {
                     heldWindows = heldByLearnedMinimums(
                         sample.layout, weights: weights, used: used, lanes: lanes,
-                        width: newExtent / usable, screen: screen, shares: shares, usable: usable,
+                        width: newExtent / usable, screen: screen, shares: shares, usable: usable, others: others,
                     )
                 }
-                setLaneWidth(&weights, used: used, lanes: lanes, width: newExtent / usable, screen: screen, shares: shares)
-                sample.layout.laneResizeShares = LaneResizeShares(lanes: lanes, used: used, shares: shares, weights: weights)
+                setLaneWidth(
+                    &weights, used: used, lanes: lanes, width: newExtent / usable,
+                    screen: screen, shares: shares, others: others,
+                )
+                sample.layout.laneResizeShares = LaneResizeShares(
+                    lanes: lanes, used: used, shares: shares, weights: weights, others: others,
+                )
                 resultLaneWeights = weights
             }
         }
@@ -203,26 +228,32 @@ enum StackingResize {
         let used: [Int]
         let shares: [Int: CGFloat]
         let weights: [CGFloat]
+        /// The columns that trade with `lanes` (a mouse drag's side), nil
+        /// for all the others.
+        var others: [Int]? = nil
     }
 
-    /// The other columns' shares for resizing `lanes`: the ones remembered
-    /// from the steps before (`LaneResizeShares`), else their widths on
-    /// `screen` (else `w / renderedTotal`) over their total.
+    /// The trading columns' shares for resizing `lanes` (`others`, else
+    /// every other used column): the ones remembered from the steps before
+    /// (`LaneResizeShares`), else their widths on `screen` (else
+    /// `w / renderedTotal`) over their total.
     static func sharesOfOthers(
         _ layout: StackingLayout,
         lanes: ClosedRange<Int>,
         used: [Int],
         weights: [CGFloat],
         screen: OnScreen?,
+        others trading: [Int]? = nil,
     ) -> [Int: CGFloat] {
-        if let m = layout.laneResizeShares, m.lanes == lanes, m.used == used, m.weights.count == weights.count,
+        if let m = layout.laneResizeShares, m.lanes == lanes, m.used == used, m.others == trading,
+           m.weights.count == weights.count,
            zip(m.weights, weights).allSatisfy({ abs($0 - $1) < 1e-9 })
         {
             return m.shares
         }
         let denom = StackingLayout.renderedTotal(used.reduce(0.0) { $0 + weights[$1] })
         let widths = used.enumerated().map { i, l in screen?.widths[i] ?? weights[l] / denom }
-        let others = used.indices.filter { !lanes.contains(used[$0]) }
+        let others = used.indices.filter { !lanes.contains(used[$0]) && trading?.contains(used[$0]) != false }
         let total = others.reduce(CGFloat(0)) { $0 + widths[$1] }
         guard total > 0 else { return [:] }
         return Dictionary(uniqueKeysWithValues: others.map { (used[$0], widths[$0] / total) })
@@ -246,6 +277,9 @@ enum StackingResize {
     /// from the widths of each step instead kept what the column at its
     /// minimum had taken from the others. With no other column (a lone
     /// one), the width is taken outright, capped at the full axis.
+    /// With `others` (a mouse drag: the columns beyond the dragged edge),
+    /// only those trade; the rest keep their widths on screen and the
+    /// traders take what is left of the axis after them.
     static func setLaneWidth(
         _ weights: inout [CGFloat],
         used: [Int],
@@ -253,6 +287,7 @@ enum StackingResize {
         width: CGFloat,
         screen: OnScreen? = nil,
         shares: [Int: CGFloat]? = nil,
+        others trading: [Int]? = nil,
     ) {
         let usedTotal = used.reduce(0.0) { $0 + weights[$1] }
         let denom = StackingLayout.renderedTotal(usedTotal)
@@ -262,7 +297,9 @@ enum StackingResize {
             floors[l] = max(minLaneWidth, screen?.minimums[i] ?? 0)
         }
         let span = lanes.filter { used.contains($0) }
-        let others = used.filter { !lanes.contains($0) }
+        let rest = used.filter { !lanes.contains($0) }
+        let others = trading.map { t in rest.filter { t.contains($0) } } ?? rest
+        let kept = rest.filter { !others.contains($0) }.reduce(CGFloat(0)) { $0 + weights[$1] }
         guard !span.isEmpty else { return }
         let count = CGFloat(span.count)
         guard !others.isEmpty else {
@@ -270,7 +307,7 @@ enum StackingResize {
             for l in span { weights[l] = perLane }
             return
         }
-        let total: CGFloat = 1
+        let total: CGFloat = 1 - kept
         let spanFloor = span.reduce(CGFloat(0)) { $0 + floors[$1, default: minLaneWidth] }
         let othersFloor = others.reduce(CGFloat(0)) { $0 + floors[$1, default: minLaneWidth] }
         let newSpan = max(spanFloor, min(total - othersFloor, width))
@@ -297,15 +334,16 @@ enum StackingResize {
         screen: OnScreen,
         shares: [Int: CGFloat]?,
         usable: CGFloat,
+        others: [Int]? = nil,
     ) -> [WindowId: CGFloat] {
         guard usable > 0, used.count == screen.minimums.count else { return [:] }
         let landscape = layout.shape.orientation == .landscape
         let floor = landscape ? layout.sharedMinimumWidth(count: used.count, usable: usable) / usable : 0
         var held = weights
-        setLaneWidth(&held, used: used, lanes: lanes, width: width, screen: screen, shares: shares)
+        setLaneWidth(&held, used: used, lanes: lanes, width: width, screen: screen, shares: shares, others: others)
         var free = weights
         let floorOnly = OnScreen(widths: screen.widths, minimums: screen.minimums.map { min($0, floor) })
-        setLaneWidth(&free, used: used, lanes: lanes, width: width, screen: floorOnly, shares: shares)
+        setLaneWidth(&free, used: used, lanes: lanes, width: width, screen: floorOnly, shares: shares, others: others)
         var result: [WindowId: CGFloat] = [:]
         for lane in used where free[lane] < held[lane] - 1e-6 {
             let wanted = free[lane] * usable
@@ -341,18 +379,29 @@ enum StackingResize {
     /// difference in proportion to their heights, and every row keeps at
     /// least 1/16 of the column. The keyboard (`resizeSlot`) and the
     /// mouse (`snap`) both resize rows through this, so they share out
-    /// the same way.
-    static func setSlotFraction(_ weights: inout [CGFloat], slots: ClosedRange<Int>, fraction: CGFloat) {
+    /// the same way. With `others` (a mouse drag: the rows beyond the
+    /// dragged edge), only those give or take; the rest keep their heights.
+    static func setSlotFraction(
+        _ weights: inout [CGFloat],
+        slots: ClosedRange<Int>,
+        fraction: CGFloat,
+        others trading: [Int]? = nil,
+    ) {
         guard slots.lowerBound >= 0, slots.upperBound < weights.count else { return }
         let total = weights.reduce(0, +)
-        let others = weights.indices.filter { !slots.contains($0) }
+        let rest = weights.indices.filter { !slots.contains($0) }
+        let others = trading.map { t in rest.filter { t.contains($0) } } ?? rest
+        let kept = rest.filter { !others.contains($0) }.reduce(CGFloat(0)) { $0 + weights[$1] }
         let spanNow = slots.reduce(CGFloat(0)) { $0 + weights[$1] }
-        let othersNow = total - spanNow
+        let othersNow = total - spanNow - kept
         guard total > 0, !others.isEmpty, spanNow > 0, othersNow > 0 else { return }
         let minPer = total / 16
-        let newSpan = min(total - CGFloat(others.count) * minPer, max(CGFloat(slots.count) * minPer, fraction * total))
+        let newSpan = min(
+            total - kept - CGFloat(others.count) * minPer,
+            max(CGFloat(slots.count) * minPer, fraction * total),
+        )
         for s in slots { weights[s] *= newSpan / spanNow }
-        for s in others { weights[s] *= (total - newSpan) / othersNow }
+        for s in others { weights[s] *= (total - kept - newSpan) / othersNow }
         repairFloor(weights: &weights, used: others, minPer: minPer)
     }
 }
