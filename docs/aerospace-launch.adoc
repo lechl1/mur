@@ -1,0 +1,58 @@
+= aerospace-launch(1)
+include::util/man-attributes.adoc[]
+// tag::purpose[]
+:manpurpose: Start a program and put the window it opens on this workspace
+// end::purpose[]
+:manname: aerospace-launch
+
+// =========================================================== Synopsis
+== Synopsis
+[verse]
+// tag::synopsis[]
+aerospace launch [-h|--help] [--app <bundle-id>] [--workspace <workspace>] -- <program> [<arg>...]
+
+// end::synopsis[]
+
+// =========================================================== Description
+== Description
+
+// tag::body[]
+{manpurpose}.
+
+The next window of the app that appears within 30 seconds opens on the
+workspace focused when the command ran (or `--workspace`), placed like any
+new window, and takes focus. mur's own guesses about where a window of that
+app belongs (a window like it that closed on another workspace, its app's
+spot in the saved arrangement, a remembered spot for its title, the
+workspace of the window the app focuses first) don't apply to it.
+`on-window-detected` callbacks still do.
+
+The program starts in the current directory. `launch` returns once it has
+started, without waiting for it. It fails without starting anything when it
+can't tell which app the window will belong to, so a script can fall back
+to running the program itself.
+
+The app is read from the command: `open -b <bundle-id>`, `open -a <app>`,
+or a program inside an `.app` bundle. Pass `--app` otherwise.
+
+Example, a new browser window where you are, even when the browser's other
+windows are elsewhere:
+
+  mur launch -- /usr/bin/open -n -b com.brave.Browser --args --new-window
+
+// =========================================================== Options
+include::./util/conditional-options-header.adoc[]
+
+-h, --help:: Print help
+--app <bundle-id>:: The app whose window to expect.
+--workspace <workspace>:: Put the window on this workspace instead of the focused one.
+
+// =========================================================== Arguments
+include::./util/conditional-arguments-header.adoc[]
+
+<program> [<arg>...]:: The program to run, and its arguments. Found on `PATH` unless it contains a `/`.
+
+// end::body[]
+
+// =========================================================== Footer
+include::util/man-footer.adoc[]

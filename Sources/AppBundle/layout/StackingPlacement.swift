@@ -223,7 +223,8 @@ private func mountInStackingLayout(_ window: Window, in workspace: Workspace) ->
     // mur — a window of an app that had a window here before (the app
     // restarted) goes back to that window's spot in the saved arrangement,
     // beside the same neighbours — not under whichever column has focus.
-    if let cell = arrangementStore.takeGhostCell(
+    // Not a window `mur launch` started: the user asked for a new one here.
+    if !launchedWindowIds.contains(window.windowId), let cell = arrangementStore.takeGhostCell(
         appId: appId, workspace: workspace.name, windowId: window.windowId,
         isPlaced: { workspace.stackingLayout.placements[$0] != nil },
     ), workspace.stackingLayout.placeBeside(window.windowId, cell) {
@@ -273,6 +274,9 @@ func restoreWindowStateOnRegister(_ window: Window) {
     guard config.experimentalStackingLayout, needsCoordinatedRestore(window) else { return }
     // Placed from a layout template: that cell is the one the user asked for.
     if templatePlacedIds.remove(window.windowId) != nil { return }
+    // Started by `mur launch`: it stays where it opened, not where a window
+    // of the same title once was.
+    if launchedWindowIds.contains(window.windowId) { return }
     pendingRestoreIds.insert(window.windowId)
     // A window macOS reopened at login is not one the user opened, even
     // though it registered after the startup batch (`wasReopenedAtLogin`).

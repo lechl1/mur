@@ -112,6 +112,12 @@ struct Main {
         if parsedArgs is OpenLayoutCmdArgs || parsedArgs is SaveLayoutCmdArgs, !args.contains("--cwd") {
             requestArgs = (args.toArray() + ["--cwd", FileManager.default.currentDirectoryPath]).slice(0...) ?? args
         }
+        // mur — `launch` starts its program there too. Right after the
+        // subcommand: everything after `--` is the program's.
+        if parsedArgs is LaunchCmdArgs, let sub = args.getOrNil(atIndex: 0) {
+            let rest = args.slice(1...)?.toArray() ?? []
+            requestArgs = ([sub, "--cwd", FileManager.default.currentDirectoryPath] + rest).slice(0...) ?? args
+        }
         let ans = await run(connection, requestArgs, stdin: stdin, windowId: windowId, workspace: workspace, failExitCode: failExitCode)
 
         if !ans.stdout.isEmpty { print(ans.stdout) }

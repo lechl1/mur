@@ -50,6 +50,8 @@ extension CmdArgs {
                 command = StackingResizeLaneCommand(args: self as! StackingResizeLaneCmdArgs)
             case .joinWith:
                 command = JoinWithCommand(args: self as! JoinWithCmdArgs)
+            case .launch:
+                command = LaunchCommand(args: self as! LaunchCmdArgs)
             case .layout:
                 command = LayoutCommand(args: self as! LayoutCmdArgs)
             case .listApps:

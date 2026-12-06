@@ -10,7 +10,7 @@
     // mur — an app started in the background (a depot relaunch) doesn't
     // take focus: stay put and give macOS's focus back (BackgroundLaunch).
     if let nativeFocused, nativeFocused.windowId != lastKnownNativeFocusedWindowId,
-       declinesBackgroundLaunchFocus(nativeFocused)
+       declinesBackgroundLaunchFocus(nativeFocused) || declinesFocusAwaitingLaunch(nativeFocused)
     {
         focus.windowOrNil?.nativeFocus()
         return
@@ -20,4 +20,13 @@
         lastKnownNativeFocusedWindowId = nativeFocused?.windowId
     }
     nativeFocused?.macAppUnsafe.lastNativeFocusedWindowId = nativeFocused?.windowId
+}
+
+/// mur — while `mur launch` waits for an app's new window, that app
+/// activating hands focus to one of its OTHER windows (a browser's last
+/// window, on another workspace): stay put, the new window takes focus
+/// when it opens (`PendingLaunches`).
+@MainActor func declinesFocusAwaitingLaunch(_ window: Window) -> Bool {
+    guard let appId = window.app.rawAppBundleId, focus.windowOrNil?.app.pid != window.app.pid else { return false }
+    return pendingLaunches.awaits(appId: appId, now: .now)
 }

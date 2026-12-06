@@ -74,7 +74,16 @@ final class MacWindow: Window {
         let floatsFromStart = floatReason != nil
         // atomic synchronous section, from here: a record taken is used
         if let existing = allWindowsMap[windowId] { return existing }
-        if !isStartup, !floatsFromStart, workspace == focus.workspace,
+        // mur — the window of a program `mur launch` started: on the
+        // workspace the user started it from, placed as a new window, and
+        // none of the guesses below (`PendingLaunches`).
+        let launch = isStartup || type == .popup || floatsFromStart ? nil
+            : macApp.rawAppBundleId.flatMap { pendingLaunches.take(appId: $0, now: .now) }
+        if let launch {
+            workspace = Workspace.get(byName: launch.workspace)
+            why = "mur launch"
+        }
+        if !isStartup, !floatsFromStart, launch == nil, workspace == focus.workspace,
            let spot = takeClosedElsewhereSpot(windowType: type, app: ClosedElsewhere.AppIdentity(macApp), title: title)
         {
             returningWindowSpots[windowId] = spot
@@ -96,6 +105,7 @@ final class MacWindow: Window {
         window.registeredSerial = registrationSerial
         if let appId = macApp.rawAppBundleId { appInstanceCounts.opened(appId) }
         if isNewInstance { newInstanceWindowIds.insert(windowId) }
+        if launch != nil { launchedWindowIds.insert(windowId) }
         if floatsFromStart {
             explicitlyFloatingWindowIds.insert(windowId)
             window.bindAsFloatingWindow(to: workspace)
@@ -122,6 +132,14 @@ final class MacWindow: Window {
         // keyed by app + title). Async so it can await the title; corrects
         // the sync heuristic placement above.
         restoreWindowStateOnRegister(window)
+        // mur — a launched window takes focus where it opened: the app's
+        // activation may have handed it to another of its windows first.
+        if launch != nil {
+            launchedWindowIds.remove(windowId)
+            Task { @MainActor in
+                if window.focusWindow() { window.nativeFocus() }
+            }
+        }
         return window
     }
 
@@ -189,6 +207,7 @@ final class MacWindow: Window {
         windowSizeLimits.forget(windowId)
         forgetFillAttempts(windowId)
         templatePlacedIds.remove(windowId)
+        launchedWindowIds.remove(windowId)
         forgetOpenedLater(windowId)
         forgetParkedCell(windowId)
         forgetTerminalSessionOnWindowClose(windowId)

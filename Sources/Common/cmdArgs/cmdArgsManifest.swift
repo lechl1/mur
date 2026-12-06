@@ -24,6 +24,7 @@ public enum CmdKind: String, CaseIterable, Equatable, Sendable {
     case stackingResize = "stacking-resize" // mur — phase 2
     case stackingResizeLane = "stacking-resize-lane" // mur — explicit grow/shrink of the lane axis
     case joinWith = "join-with"
+    case launch                             // mur — start a program, its window on this workspace
     case layout
     case listApps = "list-apps"
     case listExecEnvVars = "list-exec-env-vars"
@@ -104,6 +105,8 @@ func initSubcommands() -> [String: any SubCommandParserProtocol] {
                 result[kind.rawValue] = SubCommandParser(StackingResizeLaneCmdArgs.init)
             case .joinWith:
                 result[kind.rawValue] = SubCommandParser(JoinWithCmdArgs.init)
+            case .launch:
+                result[kind.rawValue] = SubCommandParser(LaunchCmdArgs.init)
             case .layout:
                 result[kind.rawValue] = SubCommandParser(parseLayoutCmdArgs)
             case .listApps:

@@ -139,6 +139,23 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   Without a windowed ancestor (Dock, Finder, `open`: their parent is
   launchd) the focused workspace stays the default. The startup scan still
   places by where the window already is.
+- **A program started through `mur launch` opens on the workspace it was
+  started from** (`PendingLaunches.swift`, `LaunchCommand.swift`). `mur
+  launch -- <program> [<arg>...]` records the focused workspace (or
+  `--workspace`) for the app the command opens (`--app`, else `open -b`,
+  `open -a` or a program inside an `.app`; unknown → it fails without
+  starting anything, so a launcher can fall back to running the program
+  itself), then starts the program and returns. The next window of that
+  app that will tile, within `PendingLaunches.span` (30s), registers on
+  that workspace, placed as a new window: no `ClosedElsewhere` spot, no
+  relaunch steer, no ghost cell, no restore by title; and takes focus.
+  While it waits, the app's activation handing focus to another of its
+  windows is declined (`declinesFocusAwaitingLaunch`). depot's browser
+  launchers ask a running browser for a new window with `open -n -b …
+  --args --new-window`: that window belongs to the browser already
+  running and is titled "New Tab - Brave", so `ClosedElsewhere` matched
+  a closed new tab and sent it to another workspace, and the activation
+  pulled focus to the workspace of the browser's last window first.
 - **A column opening beside a FULL screen takes an equal share.** If the
   existing columns already fill the lane axis (total ≥ 1), a newcomer gets
   their average width (`StackingLayout.widthForNewColumn`), so it renders
