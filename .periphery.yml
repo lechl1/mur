@@ -1,0 +1,11 @@
+# Periphery (unused code): read by `lint.sh` on a Mac and by slipway's
+# pipeline, which scans the index of the tests' build in its Swift builder,
+# so the pipeline fails on dead code and its Claude Code repair sees it.
+# The version is slipway's `periphery` pin there, script/install-dep.sh's here.
+strict: true
+quiet: true
+disable_redundant_public_analysis: true
+# Its superfluous-ignore-comment detection is buggy.
+superfluous_ignore_comments: false
+exclude_targets:
+  - ShellParserGenerated

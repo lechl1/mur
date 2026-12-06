@@ -905,7 +905,11 @@ off (`force_cast`, `force_unwrapping`, `implicitly_unwrapped_optional`,
 file with the reason — don't re-add one without answering it.
 
 `bash lint.sh` runs the whole gate: SwiftFormat → SwiftLint → **periphery**
-(unused-code detection, also `--strict`). Periphery counts as part of the
+(unused-code detection, also `--strict`). The pipeline runs all three too, in
+slipway's Swift builder: periphery scans the index of the tests' build, with
+the options in `.periphery.yml` (the one config, `lint.sh` reads it as
+well), so dead code fails a pull request and slipway's Claude Code repair
+gets to fix it. Periphery counts as part of the
 bug set: dead code is code no test covers and no reader can trust. Two
 fields carry `// periphery:ignore` with a reason — a Hashable key component
 and an on-disk schema marker, both genuinely used, just not by a reader in

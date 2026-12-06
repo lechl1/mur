@@ -118,10 +118,10 @@ fi
 
 if test $all == 1 || test $periphery == 1; then
     # https://github.com/peripheryapp/periphery/releases
-    periphery_version=3.7.2
+    periphery_version=3.8.0
     lazy-download-zip-and-link-bin \
         periphery \
         https://github.com/peripheryapp/periphery/releases/download/$periphery_version/periphery-$periphery_version.zip \
-        '3c1fa5214ffc3e7d184e898a4b96597b45f436982dd6e5e51295aaefa3cab601  .deps/periphery/dist/zip.zip' \
+        '07d4e286e31dd79164df39097e0b59f533c94badbe18158464a455ea88a166d7  .deps/periphery/dist/zip.zip' \
         periphery
 fi
