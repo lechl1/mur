@@ -83,10 +83,16 @@ func claudeSessionTitle(sessionId: String, cwd: String, projectsDir: URL = claud
     return nil
 }
 
-/// The session id after `--resume` in `argv`: in the command mur types
-/// into the shell (`--input=claude --dangerously-skip-permissions --resume <id>\n`, how it relaunches one
-/// now), or as arguments of their own (`-e claude --resume <id>`, before).
+/// The session id a relaunched Ghostty's `argv` names: its input file
+/// (`--input=path:…/resume-<id>.input`, how mur relaunches one now, see
+/// `RelaunchInput.swift`), else the id after `--resume` in the command typed
+/// into the shell (`--input=claude --dangerously-skip-permissions --resume
+/// <id>\n`), or as arguments of their own (`-e claude --resume <id>`).
 func resumedSessionId(argv: [String]) -> String? {
+    let file = "--input=path:"
+    if let id = argv.lazy.filter({ $0.hasPrefix(file) }).compactMap({ sessionId(ofRelaunchInput: String($0.dropFirst(file.count))) }).first {
+        return id
+    }
     let input = "--input="
     let words = argv.flatMap { arg in
         arg.hasPrefix(input) ? arg.dropFirst(input.count).split(whereSeparator: \.isWhitespace).map(String.init) : [arg]

@@ -157,6 +157,48 @@ struct ClaudeSessionAttributionTest {
         #expect(terminalRelaunchArguments(picker) == ["--working-directory=/r", "--input=claude --dangerously-skip-permissions --resume\n"])
         let shell = TerminalSession(cwd: "/r", kind: .shell, workspace: "2", span: span)
         #expect(terminalRelaunchArguments(shell) == ["--working-directory=/r"])
+        #expect(terminalRelaunchCommand(shell) == nil)
+    }
+
+    /// ⌘N in a restored claude terminal resumed the same conversation: the
+    /// relaunch's `--input=<command>` was the Ghostty instance's config, typed
+    /// into every surface opened in it. The command now comes from a file
+    /// mur empties once it has been typed, and the file still names the
+    /// conversation, so the window is tied to it as before.
+    @Test func aRelaunchTypesItsCommandOnce() throws {
+        let span = TileSpan(lane0: 0, lane1: 0, slot0: 0, slot1: 0)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mur-relaunch-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let claude = TerminalSession(cwd: "/r", kind: .claude, workspace: "2", span: span, claudeSessionId: "abc-1")
+        let file = relaunchInputFile(sessionId: "abc-1", in: dir)
+        #expect(file.lastPathComponent == "resume-abc-1.input")
+        let argv = terminalRelaunchArguments(claude, inputFile: file)
+        #expect(argv == ["--working-directory=/r", "--input=path:" + file.path])
+        #expect(resumedSessionId(argv: ["ghostty"] + argv) == "abc-1")
+
+        try writePrivately(try #require(terminalRelaunchCommand(claude)), to: file)
+        #expect(try String(contentsOf: file, encoding: .utf8) == "claude --dangerously-skip-permissions --resume abc-1\n")
+        // Typed: the file is emptied, never deleted (Ghostty refuses a
+        // surface whose input path is missing), and kept while an instance
+        // names it.
+        spendRelaunchInput(sessionId: "abc-1", in: dir)
+        #expect(try Data(contentsOf: file).isEmpty)
+        pruneRelaunchInputs(referenced: Set(argv), in: dir)
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        pruneRelaunchInputs(referenced: [], in: dir)
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+
+        // One still holding its command is left alone; spending a file that
+        // isn't there doesn't create it.
+        let picker = relaunchInputFile(sessionId: nil, in: dir)
+        #expect(sessionId(ofRelaunchInput: picker.path) == nil)
+        try writePrivately("claude --resume\n", to: picker)
+        pruneRelaunchInputs(referenced: [], in: dir)
+        #expect(FileManager.default.fileExists(atPath: picker.path))
+        spendRelaunchInput(sessionId: "gone", in: dir)
+        #expect(!FileManager.default.fileExists(atPath: relaunchInputFile(sessionId: "gone", in: dir).path))
+        // An id that isn't a plain token never becomes a path.
+        #expect(relaunchInputFile(sessionId: "../x", in: dir).lastPathComponent.hasPrefix("picker-"))
     }
 
     /// A conversation mur relaunched stays saved until a window runs it: the

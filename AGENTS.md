@@ -834,6 +834,18 @@ the full PATH, which hid it. A conversation mur relaunched stays in
 with only the terminals open there, so the failed relaunches were dropped
 and the next restart had nothing left to restore.
 
+**The command is typed once** (`RelaunchInput.swift`). A relaunch is a
+Ghostty instance of its own, and its arguments are that instance's
+configuration: given as `--input=<command>`, every window, tab or split
+opened in it later (⌘N) typed `claude --resume <id>` again and resumed the
+same conversation. The command goes in a private file
+(`~/.config/mur/relaunch/resume-<id>.input`, passed as
+`--input=path:<file>`), emptied once the conversation runs or after
+`relaunchInputSpan` (120s), so later surfaces are plain shells in the same
+directory. Emptied, never deleted while an instance names it: Ghostty
+refuses a surface whose input path is missing. The file name keeps the
+window tied to its conversation through the process's arguments.
+
 ## Window system seam: logic never calls macOS directly (`windowSystem/`)
 
 Every window/OS operation mur performs goes through **one protocol,

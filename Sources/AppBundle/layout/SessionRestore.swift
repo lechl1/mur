@@ -144,16 +144,26 @@ func pickTerminalSession(from saved: [TerminalSession], claimed: [TerminalSessio
 /// that Ghostty instance quit: after a forced restart not one claude
 /// terminal came back. Typed into the shell it gets the user's PATH and
 /// aliases, shell integration (so mur reads the window's cwd), and the
-/// window stays a shell when claude exits.
-func terminalRelaunchArguments(_ session: TerminalSession) -> [String] {
+/// window stays a shell when claude exits. The command is read from
+/// `inputFile` (`RelaunchInput.swift`), which mur empties once it has been
+/// typed: given as `--input=<command>` it was the instance's configuration,
+/// and every window opened in it later (⌘N) resumed the conversation again.
+/// Without a file (it couldn't be written) the command goes inline.
+func terminalRelaunchArguments(_ session: TerminalSession, inputFile: URL? = nil) -> [String] {
     var argv = ["--working-directory=" + session.cwd]
-    if session.kind == .claude {
-        // A bare `--resume` opens the session PICKER; the id resumes THE conversation.
-        // Restored conversations skip the permission prompts, as the user runs claude.
-        let command = ["claude", "--dangerously-skip-permissions", "--resume"] + (session.claudeSessionId.map { [$0] } ?? [])
-        argv.append("--input=" + command.joined(separator: " ") + "\n")
+    if let command = terminalRelaunchCommand(session) {
+        argv.append(inputFile.map { "--input=path:" + $0.path } ?? "--input=" + command)
     }
     return argv
+}
+
+/// What a relaunched terminal types into its shell: `nil` for a shell.
+func terminalRelaunchCommand(_ session: TerminalSession) -> String? {
+    guard session.kind == .claude else { return nil }
+    // A bare `--resume` opens the session PICKER; the id resumes THE conversation.
+    // Restored conversations skip the permission prompts, as the user runs claude.
+    let command = ["claude", "--dangerously-skip-permissions", "--resume"] + (session.claudeSessionId.map { [$0] } ?? [])
+    return command.joined(separator: " ") + "\n"
 }
 
 /// mur — record every open terminal's session in one pass: one process scan
@@ -219,7 +229,9 @@ func captureAllTerminalSessions(_ snapshot: WindowStateSnapshot, into store: Ter
 /// settled and no longer kept.
 @MainActor
 func keepingRelaunched(_ open: [TerminalSession], seen: Set<String>, in cwd: String) -> [TerminalSession] {
-    for id in seen { relaunchedSessions.removeValue(forKey: id) }
+    for id in seen where relaunchedSessions.removeValue(forKey: id) != nil {
+        spendRelaunchInput(sessionId: id)
+    }
     let saved = Set(open.compactMap(\.claudeSessionId))
     return open + relaunchedSessions.values.filter { $0.cwd == cwd && !saved.contains($0.claudeSessionId ?? "") }
 }
@@ -421,9 +433,24 @@ func resolveTerminalCwd(_ window: Window) async -> String? {
 private func spawnTerminalSession(_ session: TerminalSession) {
     pendingSpawnedCwds.append((cwd: session.cwd, at: .now))
     if let id = session.claudeSessionId { relaunchedSessions[id] = session }
+    var inputFile: URL? = nil
+    if let command = terminalRelaunchCommand(session) {
+        pruneRelaunchInputs(referenced: ghosttyArguments())
+        let url = relaunchInputFile(sessionId: session.claudeSessionId)
+        do {
+            try writePrivately(command, to: url)
+            inputFile = url
+            Task { @MainActor in
+                try? await Task.sleep(for: relaunchInputSpan)
+                spendRelaunchInput(url)
+            }
+        } catch {
+            unsafe fputs("mur session-restore: can't write \(url.path) (\(error)), the command goes inline\n", stderr)
+        }
+    }
     let process = Process()
     process.executableURL = URL(filePath: "/usr/bin/open")
-    process.arguments = ["-na", sessionRestoreGhosttyAppPath, "--args"] + terminalRelaunchArguments(session)
+    process.arguments = ["-na", sessionRestoreGhosttyAppPath, "--args"] + terminalRelaunchArguments(session, inputFile: inputFile)
     _ = try? process.run()
 }
 
