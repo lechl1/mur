@@ -294,6 +294,11 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   to take a column as a terminal. Its other prompts (close, quit, unsafe
   paste) are sheets on the terminal window and never reach mur. A modal
   dialog that isn't an alert (IntelliJ's native Open panel) still tiles.
+  **Finder's progress window** ("Moving 3 items to Trash", copying; a
+  standard window with `AXIdentifier` "Progress", titled with the
+  destination, `isFinderProgressHeuristic`) floats from the start the same
+  way: it used to take a row of a column, 88pt tall. Both are centred on
+  their workspace's monitor when they open (`onscreenFrame`).
   Otherwise mur never floats on
   its own judgement: there is no float-by-default app list, no dialog float,
   and no "non-resizable" auto-float — that one measured a window once,

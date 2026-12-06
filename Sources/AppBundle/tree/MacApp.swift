@@ -241,11 +241,11 @@ final class MacApp: AbstractApp {
         } ?? .popup
     }
 
-    /// mur — see `isAlertHeuristic`.
-    func isAlert(_ windowId: UInt32) async throws -> Bool {
-        try await withWindow(windowId) { window, job in
-            window.isAlertHeuristic()
-        } == true
+    /// mur — see `floatsFromStartReason`.
+    func floatsFromStartReason(_ windowId: UInt32) async throws -> String? {
+        try await withWindow(windowId) { [appId] window, job in
+            window.floatsFromStartReason(appId)
+        } ?? nil
     }
 
     func isDialogHeuristic(_ windowId: UInt32, _ windowLevel: MacOsWindowLevel?) async throws -> Bool {

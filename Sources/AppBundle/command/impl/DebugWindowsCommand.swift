@@ -97,7 +97,9 @@ private func dumpWindowDebugInfo(_ window: Window) async throws -> String {
     let isWindow = try await window.isWindowHeuristic(windowLevel)
     result["Aero.AxUiElementWindowType"] = .string(AxUiElementWindowType.new(isWindow: isWindow, isDialog: { isDialog }).rawValue)
     result["Aero.AxUiElementWindowType_isDialogHeuristic"] = .bool(isDialog)
-    result["Mur.isAlert"] = .bool(try await window.macApp.isAlert(window.windowId))
+    let floatReason = try await window.macApp.floatsFromStartReason(window.windowId)
+    result["Mur.isAlert"] = .bool(floatReason == "an alert")
+    result["Mur.isFinderProgress"] = .bool(floatReason == "Finder's progress window")
 
     var matchingCallbacks: [Json] = []
     for callback in config.onWindowDetected where try await callback.matches(window) {

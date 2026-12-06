@@ -107,6 +107,25 @@ extension AxUiElementMock {
             get(Ax.descriptionAttr) == "alert"
     }
 
+    /// mur — Finder's file-operation progress window ("Moving 3 items to
+    /// Trash", copying, emptying the Trash): `AXIdentifier` "Progress",
+    /// titled with the destination ("Trash"), a standard window with close
+    /// and zoom disabled (`axDumps/finder_move_to_trash_progress.json5`,
+    /// recorded live). It took a row of a column, 88pt tall. Finder's
+    /// browser windows have no identifier.
+    func isFinderProgressHeuristic(_ id: KnownBundleId?) -> Bool {
+        id == .finder && get(Ax.identifierAttr) == "Progress"
+    }
+
+    /// mur — why a window floats from the start, as if the user had floated
+    /// it: a prompt or a progress report, not a window to work in. `nil`
+    /// for every other window, which tiles.
+    func floatsFromStartReason(_ id: KnownBundleId?) -> String? {
+        if isAlertHeuristic() { return "an alert" }
+        if isFinderProgressHeuristic(id) { return "Finder's progress window" }
+        return nil
+    }
+
     /// Alternative name: !isPopup
     ///
     /// Why do we need to filter out non-windows?

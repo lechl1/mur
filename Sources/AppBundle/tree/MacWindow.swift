@@ -66,13 +66,15 @@ final class MacWindow: Window {
         // bubble, after Brave restarted) took a real window's spot.
         let title = isStartup ? nil : try? await macApp.getAxTitle(windowId)
         let type = try await newWindowType(windowId, macApp)
-        // mur — an alert (Ghostty's "review windows before quitting?")
-        // floats from the start: a prompt, not a window to work in
-        // (`isAlertHeuristic`).
-        let isAlert = type == .popup ? false : try await macApp.isAlert(windowId)
+        // mur — an alert (Ghostty's "review windows before quitting?") and
+        // Finder's progress window ("Moving to Trash") float from the start:
+        // a prompt or a report, not a window to work in
+        // (`floatsFromStartReason`).
+        let floatReason = type == .popup ? nil : try await macApp.floatsFromStartReason(windowId)
+        let floatsFromStart = floatReason != nil
         // atomic synchronous section, from here: a record taken is used
         if let existing = allWindowsMap[windowId] { return existing }
-        if !isStartup, !isAlert, workspace == focus.workspace,
+        if !isStartup, !floatsFromStart, workspace == focus.workspace,
            let spot = takeClosedElsewhereSpot(windowType: type, app: ClosedElsewhere.AppIdentity(macApp), title: title)
         {
             returningWindowSpots[windowId] = spot
@@ -83,7 +85,7 @@ final class MacWindow: Window {
         // wrong workspace" reports: asking mur afterwards can't tell.
         if !isStartup {
             let count = isNewInstance ? ", new window (\(appInstanceCounts.count(macApp.rawAppBundleId ?? "") + 1) open)" : ""
-            let floats = isAlert ? ", floating: an alert" : ""
+            let floats = floatReason.map { ", floating: " + $0 } ?? ""
             unsafe fputs("mur: \(Date.now.formatted(.iso8601)) window \(windowId) (\(macApp.rawAppBundleId ?? "?")) opened on \(workspace.name): \(why)\(count)\(floats)\n", stderr)
         }
         let data = bindingDataForNewWindow(type, workspace, window: nil)
@@ -94,9 +96,15 @@ final class MacWindow: Window {
         window.registeredSerial = registrationSerial
         if let appId = macApp.rawAppBundleId { appInstanceCounts.opened(appId) }
         if isNewInstance { newInstanceWindowIds.insert(windowId) }
-        if isAlert {
+        if floatsFromStart {
             explicitlyFloatingWindowIds.insert(windowId)
             window.bindAsFloatingWindow(to: workspace)
+            // Centred on its workspace's monitor: Finder opens its progress
+            // window wherever it last was, often under a tiled window.
+            if let rect {
+                let frame = onscreenFrame(size: rect.size, in: workspace.workspaceMonitor.visibleRect)
+                window.setAxFrame(frame.topLeft, frame.size)
+            }
         }
         // mur — a window a mur that didn't clean up left parked off screen.
         if isStartup { reclaimParkedWindow(window, rect: rect) }

@@ -3,8 +3,8 @@ import Common
 
 /// mur — the windows the user floated through mur: `layout floating` (also
 /// from an `on-window-detected` callback) and `stacking-float`. These are
-/// the ONLY floating windows, with an AppKit alert (`isAlertHeuristic`),
-/// which registration adds here. mur never floats a window on its own
+/// the ONLY floating windows, with an AppKit alert and Finder's progress
+/// window (`floatsFromStartReason`), which registration adds here. mur never floats a window on its own
 /// judgement — not another dialog, not an app on a list, not a window that seemed
 /// to refuse a resize — and `tileWindowsNotExplicitlyFloating` tiles any
 /// other window that ends up floating anyway (the inherited tree code still
