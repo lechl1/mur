@@ -140,4 +140,49 @@ struct ClaudeSessionAttributionTest {
         #expect(workingDirectoryArgument(argv: argv) == "/r")
         #expect(resumedSessionId(argv: ["claude", "--resume"]) == nil)
     }
+
+    /// A relaunched claude is typed into the user's login shell, never run
+    /// with `-e`: mur started at login has launchd's PATH, `-e claude` found
+    /// no `claude`, and every restored claude terminal closed at once.
+    @Test func aClaudeIsRelaunchedThroughTheShell() {
+        let span = TileSpan(lane0: 0, lane1: 0, slot0: 0, slot1: 0)
+        let claude = TerminalSession(cwd: "/r", kind: .claude, workspace: "2", span: span, claudeSessionId: "abc")
+        let argv = terminalRelaunchArguments(claude)
+        #expect(argv == ["--working-directory=/r", "--input=claude --dangerously-skip-permissions --resume abc\n"])
+        #expect(!argv.contains("-e"))
+        // The window it opens is still tied to its conversation.
+        #expect(resumedSessionId(argv: ["/Applications/Ghostty.app/Contents/MacOS/ghostty"] + argv) == "abc")
+        #expect(workingDirectoryArgument(argv: argv) == "/r")
+        let picker = TerminalSession(cwd: "/r", kind: .claude, workspace: "2", span: span)
+        #expect(terminalRelaunchArguments(picker) == ["--working-directory=/r", "--input=claude --dangerously-skip-permissions --resume\n"])
+        let shell = TerminalSession(cwd: "/r", kind: .shell, workspace: "2", span: span)
+        #expect(terminalRelaunchArguments(shell) == ["--working-directory=/r"])
+    }
+
+    /// A conversation mur relaunched stays saved until a window runs it: the
+    /// first sweep after a restore whose relaunches got no window rewrote the
+    /// cwd with only the one shell open there, and five conversations were
+    /// gone by the next restart.
+    @Test @MainActor func aRelaunchedConversationStaysSavedUntilAWindowRunsIt() {
+        relaunchedSessions = [:]
+        defer { relaunchedSessions = [:] }
+        let span = TileSpan(lane0: 0, lane1: 0, slot0: 0, slot1: 0)
+        let a = TerminalSession(cwd: "/r", kind: .claude, workspace: "2", span: span, claudeSessionId: "a")
+        let b = TerminalSession(cwd: "/r", kind: .claude, workspace: "3", span: span, claudeSessionId: "b")
+        let other = TerminalSession(cwd: "/o", kind: .claude, workspace: "4", span: span, claudeSessionId: "c")
+        relaunchedSessions = ["a": a, "b": b, "c": other]
+        let shell = TerminalSession(cwd: "/r", kind: .shell, workspace: "6", span: span)
+
+        let kept = keepingRelaunched([shell], seen: [], in: "/r")
+        #expect(kept.count == 3)
+        #expect(Set(kept.compactMap(\.claudeSessionId)) == ["a", "b"])
+
+        // `a`'s window turned up running it: saved as that window, not twice.
+        let aOpen = TerminalSession(cwd: "/r", kind: .claude, workspace: "5", span: span, claudeSessionId: "a")
+        let next = keepingRelaunched([shell, aOpen], seen: ["a"], in: "/r")
+        #expect(next.count == 3)
+        #expect(next.filter { $0.claudeSessionId == "a" } == [aOpen])
+        #expect(relaunchedSessions["a"] == nil)
+        #expect(relaunchedSessions["b"] == b)
+    }
 }

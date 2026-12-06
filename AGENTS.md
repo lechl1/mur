@@ -606,8 +606,8 @@ bug. The three fallbacks all carry a workspace now:
 
 - a terminal is identified by **cwd**, resolved through
   `resolveTerminalCwd` (never `window.cwd` alone): a session mur itself
-  relaunched runs `claude` directly, so no shell integration runs and
-  Ghostty never publishes `AXDocument` for it. Adoption of a spawn record
+  relaunched hasn't published `AXDocument` until its shell reaches the
+  prompt (and one run with `-e claude`, as mur used to, never does). Adoption of a spawn record
   is sticky (written into `lastKnownTerminalCwd`) because several callers
   ask and the record is consumed once. The store keeps **one session per
   terminal window**, grouped by cwd — several terminals in one repo is
@@ -786,8 +786,9 @@ are saved as `$MUR_DIR`.
 
 ## Restoring a claude session
 
-A restored terminal is relaunched with `claude --resume <session-id>`, not
-a bare `--resume` — which opens the interactive session PICKER and leaves
+A restored terminal is relaunched with `claude
+--dangerously-skip-permissions --resume <session-id>` (restored
+conversations skip the permission prompts), not a bare `--resume` — which opens the interactive session PICKER and leaves
 every restored terminal sitting at a chooser. The id is resolved
 (`claudeSessionId(forCwd:)`, ported from naru's `session/claude.rs`) from
 `~/.claude/projects/<encoded-cwd>/<id>.jsonl`, newest transcript first,
@@ -796,6 +797,20 @@ That encoding is **lossy** (`/a/b` and `/a.b` both give `-a-b`), so a
 candidate is confirmed against the `cwd` recorded inside the transcript
 before its id is trusted. Transcripts run to megabytes; only a bounded
 head is read.
+
+**The command is typed into the user's shell, never run with `-e`**
+(`terminalRelaunchArguments`): `open -na Ghostty.app --args
+--working-directory=<cwd> --input='claude --resume <id>\n'`. Ghostty runs
+an `-e` command without the user's shell, with the PATH of whoever ran
+`open`, and mur started at login or from Finder has launchd's
+(`/usr/bin:/bin:/usr/sbin:/sbin`): `claude` wasn't found, the surface
+closed, that Ghostty instance quit, and after a forced restart not one
+claude terminal came back. Started from a terminal (`just start`) mur had
+the full PATH, which hid it. A conversation mur relaunched stays in
+`terminal-sessions.json` until a window is seen running it
+(`keepingRelaunched`): the first sweep after the restore rewrote each cwd
+with only the terminals open there, so the failed relaunches were dropped
+and the next restart had nothing left to restore.
 
 ## Window system seam: logic never calls macOS directly (`windowSystem/`)
 

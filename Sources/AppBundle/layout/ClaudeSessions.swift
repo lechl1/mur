@@ -83,11 +83,17 @@ func claudeSessionTitle(sessionId: String, cwd: String, projectsDir: URL = claud
     return nil
 }
 
-/// The session id after `--resume` in `argv` (how mur relaunches one).
+/// The session id after `--resume` in `argv`: in the command mur types
+/// into the shell (`--input=claude --dangerously-skip-permissions --resume <id>\n`, how it relaunches one
+/// now), or as arguments of their own (`-e claude --resume <id>`, before).
 func resumedSessionId(argv: [String]) -> String? {
-    guard let i = argv.firstIndex(of: "--resume"), argv.indices.contains(i + 1),
-          !argv[i + 1].hasPrefix("-") else { return nil }
-    return argv[i + 1]
+    let input = "--input="
+    let words = argv.flatMap { arg in
+        arg.hasPrefix(input) ? arg.dropFirst(input.count).split(whereSeparator: \.isWhitespace).map(String.init) : [arg]
+    }
+    guard let i = words.firstIndex(of: "--resume"), words.indices.contains(i + 1),
+          !words[i + 1].hasPrefix("-") else { return nil }
+    return words[i + 1]
 }
 
 /// The directory in a `--working-directory=<dir>` argument.

@@ -447,8 +447,8 @@ private func runCoordinatedRestore() async {
         }
         if recalled == nil, sessionRestoreTerminalBundleIds.contains(appId),
            // `resolveTerminalCwd`, not `window.cwd`: a session mur itself
-           // relaunched runs `claude` directly, so no shell integration runs
-           // and Ghostty NEVER publishes AXDocument for it. Asking the window
+           // relaunched may not have published AXDocument yet (its shell
+           // hasn't reached the prompt; a `-e claude` one never did). Asking the window
            // alone leaves mur's own restored terminals unidentifiable — they
            // miss their session, fall through to the heuristic, and land in
            // whatever workspace happens to be active. Resolving through the

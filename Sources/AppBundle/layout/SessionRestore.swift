@@ -131,13 +131,30 @@ func pickTerminalSession(from saved: [TerminalSession], claimed: [TerminalSessio
     "com.mitchellh.ghostty",
 ]
 
-// Editable launch recipe. `%CWD%` is replaced with the session's cwd.
-// The window is spawned via `open -na <app> --args <argv>`. The claude
-// argv is where you enable remote control — append the flag your Claude
-// Code build uses (mur can't verify it, so it's left to you here).
+// The window is spawned via `open -na <app> --args <argv>`.
 @MainActor let sessionRestoreGhosttyAppPath = "/Applications/Ghostty.app"
-@MainActor let sessionRestoreShellArgv: [String] = ["--working-directory=%CWD%"]
-@MainActor let sessionRestoreClaudeArgv: [String] = ["--working-directory=%CWD%", "-e", "claude", "--resume"]
+
+/// mur — Ghostty's arguments for relaunching `session`: a window of the
+/// user's own login shell in its cwd, and for a claude session
+/// `claude --dangerously-skip-permissions --resume <id>` TYPED into that shell (`--input`), the way layout
+/// templates launch a command. Never `-e claude`: Ghostty runs that without
+/// the user's shell, with the PATH of whoever ran `open`, and mur started at
+/// login or from Finder has launchd's (`/usr/bin:/bin:/usr/sbin:/sbin`), so
+/// `claude` (in `~/.local/bin`) wasn't found, the surface closed at once and
+/// that Ghostty instance quit: after a forced restart not one claude
+/// terminal came back. Typed into the shell it gets the user's PATH and
+/// aliases, shell integration (so mur reads the window's cwd), and the
+/// window stays a shell when claude exits.
+func terminalRelaunchArguments(_ session: TerminalSession) -> [String] {
+    var argv = ["--working-directory=" + session.cwd]
+    if session.kind == .claude {
+        // A bare `--resume` opens the session PICKER; the id resumes THE conversation.
+        // Restored conversations skip the permission prompts, as the user runs claude.
+        let command = ["claude", "--dangerously-skip-permissions", "--resume"] + (session.claudeSessionId.map { [$0] } ?? [])
+        argv.append("--input=" + command.joined(separator: " ") + "\n")
+    }
+    return argv
+}
 
 /// mur — record every open terminal's session in one pass: one process scan
 /// for the whole sweep instead of one per window. Called from
@@ -183,8 +200,28 @@ func captureAllTerminalSessions(_ snapshot: WindowStateSnapshot, into store: Ter
     // Only the cwds that have a terminal open now are rewritten; a cwd whose
     // windows are all gone keeps its sessions (see the close handling below).
     if Task.isCancelled { return }
-    for (cwd, sessions) in open { store.replace(cwd: cwd, with: sessions) }
+    for (cwd, sessions) in open {
+        store.replace(cwd: cwd, with: keepingRelaunched(sessions, seen: Set(conversations.values), in: cwd))
+    }
     store.save()
+}
+
+/// mur — conversations relaunched this run whose window hasn't shown them
+/// yet, by session id. A cwd with one terminal open is rewritten with just
+/// that terminal, so a relaunch that never got a window (the `-e claude`
+/// that found no `claude`) was dropped from the store by the first sweep
+/// after the restore, and the next restart had nothing left to bring back:
+/// five conversations of one repo went that way.
+@MainActor var relaunchedSessions: [String: TerminalSession] = [:]
+
+/// `open` (the terminals open in `cwd`), plus every conversation mur
+/// relaunched there that no window runs yet. One a window runs (`seen`) is
+/// settled and no longer kept.
+@MainActor
+func keepingRelaunched(_ open: [TerminalSession], seen: Set<String>, in cwd: String) -> [TerminalSession] {
+    for id in seen { relaunchedSessions.removeValue(forKey: id) }
+    let saved = Set(open.compactMap(\.claudeSessionId))
+    return open + relaunchedSessions.values.filter { $0.cwd == cwd && !saved.contains($0.claudeSessionId ?? "") }
 }
 
 /// mur — the last cwd mur saw for each terminal window. A closed window's
@@ -337,10 +374,11 @@ private func openTerminalCwds() async -> Set<String> {
     return cwds
 }
 
-/// mur — cwd of a terminal mur has just relaunched, and when. A session
-/// mur spawns runs `claude` DIRECTLY (no shell), so no shell integration
-/// runs and Ghostty never publishes `AXDocument` — mur can't read that
-/// window's cwd, ever. Left at that, the session is never re-recorded, its
+/// mur — cwd of a terminal mur has just relaunched, and when. Sessions
+/// mur spawned before `terminalRelaunchArguments` typed claude into a shell
+/// ran it DIRECTLY (no shell), so no shell integration ran and Ghostty
+/// never published `AXDocument`; a window that reports no cwd still needs
+/// this, and so does a shell that hasn't reached its prompt. Left at that, the session is never re-recorded, its
 /// window never matches on the next start, and mur relaunches a duplicate
 /// at every restart. Adopting the spawn's cwd for the window that shows up
 /// right after closes the loop.
@@ -382,18 +420,10 @@ func resolveTerminalCwd(_ window: Window) async -> String? {
 @MainActor
 private func spawnTerminalSession(_ session: TerminalSession) {
     pendingSpawnedCwds.append((cwd: session.cwd, at: .now))
-    var template = session.kind == .claude ? sessionRestoreClaudeArgv : sessionRestoreShellArgv
-    // Resume THE conversation, not the picker: a bare `claude --resume`
-    // reopens the terminal sitting at the interactive session chooser.
-    if session.kind == .claude, let id = session.claudeSessionId,
-       let resumeIdx = template.firstIndex(of: "--resume")
-    {
-        template.insert(id, at: template.index(after: resumeIdx))
-    }
-    let argv = template.map { $0.replacingOccurrences(of: "%CWD%", with: session.cwd) }
+    if let id = session.claudeSessionId { relaunchedSessions[id] = session }
     let process = Process()
     process.executableURL = URL(filePath: "/usr/bin/open")
-    process.arguments = ["-na", sessionRestoreGhosttyAppPath, "--args"] + argv
+    process.arguments = ["-na", sessionRestoreGhosttyAppPath, "--args"] + terminalRelaunchArguments(session)
     _ = try? process.run()
 }
 
