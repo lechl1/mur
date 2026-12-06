@@ -92,7 +92,17 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   rendering at, so the column never widened again; and shares re-taken
   from every step's widths kept what the pinned column had taken from the
   others. Only a lone column, with no one to trade with, changes
-  its own width and is re-centred. Rows already worked this way. Two earlier
+  its own width and is re-centred. Rows already worked this way.
+  **A mouse drag trades only with the side it drags towards**: dragging a
+  column's right edge resizes it against the columns to its right only,
+  the left edge against those to its left; the columns on the other side
+  keep their widths on screen (`setLaneWidth`'s `others`), so the window's
+  far edge stays put and the dragged edge stays under the cursor. Rows
+  the same (`setSlotFraction`'s `others`): a bottom edge trades with the
+  rows below, a top edge with the rows above. An edge with nothing beyond
+  it (the outer edge of an end column, the column's top or bottom) trades
+  with all the others, as the keys always do. Both sides used to give, and
+  the whole window slid away from the pointer. Two earlier
   rules were wrong: "resize-towards-center", where the neighbours kept their
   widths and the strip re-centred, left a shrunk column's room empty; and
   "the strip keeps its total" left a 0.8 strip 0.8 wide for good, the windows
