@@ -1110,6 +1110,13 @@ in isolation, but the 6.2 modules it leaves in `.build` are then rejected
 by the 6.3.3 compiler `just build` uses — "module compiled with Swift 6.2
 cannot be imported" — and the only way out is `rm -rf .build`.
 
+**Dependencies are `from:`, never `exact:`.** slipway's nightly bump
+raises a `.package(url:, from:)` to the newest release no advisory names
+and refreshes `Package.resolved` (which is what pins the build); it leaves
+`exact:` alone, which is how the upstream AeroSpace pins went stale. The
+pipeline builds with the Swift of the macOS SDK slipway mounts, so a
+`.swift-version` here doesn't decide it.
+
 `bash swift-test.sh` and `bash lint.sh` need the same treatment as
 `just build`:
 
