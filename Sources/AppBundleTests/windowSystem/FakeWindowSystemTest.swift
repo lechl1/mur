@@ -22,6 +22,10 @@ struct FakeWindowSystemTest {
         try await WindowSystemScenarios.anAppSnapsToItsSteps(FakeScenarioHost())
     }
 
+    @Test func anAnimationFrameIsOneWriteOfEach() async throws {
+        try await WindowSystemScenarios.anAnimationFrameIsOneWriteOfEach(FakeScenarioHost())
+    }
+
     @Test func aCloseIsSeenOnTheAppElement() async throws {
         try await WindowSystemScenarios.aCloseIsSeenOnTheAppElement(FakeScenarioHost())
     }

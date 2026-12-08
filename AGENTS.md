@@ -921,6 +921,20 @@ transparent at 0×0, or not listed); minimized and hidden windows stay in
 AX's list but leave the screen. Nothing happens on its own in the fake:
 `settle()` is "a moment later".
 
+**Animations play out on the fake as on the screen.** The animator's
+clock (`WindowSystem.now`) and display frames (`startFrameTicker`) are on
+the seam, so the real `WindowAnimator` springs drive the fake's windows
+frame by frame on a clock the test moves (`advance(by:)`, 60 Hz;
+`runAnimations()` to the end). A test reads a window halfway through its
+move where the screen would show it. Each in-between frame is the real
+write (`setAxFrameForAnimation`: one size, one position, in `sizeFirst`
+order), answered by the app (minimum, steps) and echoed. An app applies
+frames on its own thread at its own pace (`App.frameLatency`,
+`onAppThread`, a newer frame cancelling one not yet applied, a full
+`setAxFrame` cancelling it too), which is what the frame barrier waits
+for. Without it, a test saw a window jump to its target, or not move at
+all while a real display link ran on wall-clock time.
+
 **Known gaps — still direct, to migrate:**
 - `MacApp`/`MacWindow`'s per-app AX threads (cached `AXUIElement`s,
   subscriptions, `AxSubscription`, the window-type heuristics on
@@ -932,8 +946,7 @@ AX's list but leave the screen. Nothing happens on its own in the fake:
   `NSRunningApplication` (`MacApp.getOrRegister`, `getNativeFocusedWindow`,
   activation in `nativeFocus`), `GlobalObserver`'s `NSWorkspace`
   notifications and global event monitors.
-- Screens: `NSScreen` behind `Monitor` (which has its own test monitor),
-  `NSScreen.main` for `WindowAnimator`'s display link.
+- Screens: `NSScreen` behind `Monitor` (which has its own test monitor).
 - Input posting (`MoveMouseCommand`'s `CGEvent`), hotkeys, menu bar
   (`NSWorkspace.open`).
 

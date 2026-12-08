@@ -123,6 +123,29 @@ enum WindowSystemScenarios {
         #expect(log.take() == Array(repeating: AxEvent(notification: .resized, windowId: id), count: 2))
     }
 
+    /// An animation's in-between frame is one size and one position write,
+    /// in the order asked for: each answered at once, each echoed once. The
+    /// app's minimum holds here too.
+    static func anAnimationFrameIsOneWriteOfEach(_ host: some ScenarioHost) async throws {
+        let window = ScenarioWindow(title: "mur test - animated", frame: frame, minSize: CGSize(width: 300, height: 200))
+        let (pid, ids) = try await host.open([window], sizeStep: nil)
+        await host.settle()
+        let id = try #require(ids.first)
+        let log = AxEventLog()
+        let observation = try #require(host.system.observeAx(pid: pid, on: [.windows]) { log.append($0) })
+        defer { observation.stop() }
+
+        try host.system.setAxFrameForAnimation(pid: pid, windowId: id, frame: CGRect(x: 100, y: 130, width: 380, height: 300), sizeFirst: true)
+        #expect(try host.system.axWindow(pid: pid, windowId: id)?.frame == CGRect(x: 100, y: 130, width: 380, height: 300))
+        await host.settle()
+        #expect(Set(log.take().map(\.notification)) == [.resized, .moved])
+
+        try host.system.setAxFrameForAnimation(pid: pid, windowId: id, frame: CGRect(x: 90, y: 130, width: 250, height: 300), sizeFirst: false)
+        #expect(try host.system.axWindow(pid: pid, windowId: id)?.frame == CGRect(x: 90, y: 130, width: 300, height: 300))
+        await host.settle()
+        #expect(Set(log.take().map(\.notification)) == [.resized, .moved])
+    }
+
     /// Subscribed on the app element, a window's close is seen; the
     /// destroyed element can't say which window it was.
     static func aCloseIsSeenOnTheAppElement(_ host: some ScenarioHost) async throws {

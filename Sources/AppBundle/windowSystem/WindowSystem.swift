@@ -34,6 +34,11 @@ protocol WindowSystem: AnyObject, Sendable {
     /// size again (the order matters to apps, see `MacApp.setFrame`). The
     /// app may answer with another size: its minimum, its own increments.
     func setAxFrame(pid: pid_t, windowId: UInt32, topLeft: CGPoint?, size: CGSize?) throws(AxError)
+    /// One in-between frame of an animation (`WindowAnimator`): ONE size
+    /// and ONE position write, the size first or last (`sizeFirst`). The
+    /// app answers the size as it answers any (its minimum, its steps).
+    /// `frame` is in Accessibility's coordinates (top-left origin).
+    func setAxFrameForAnimation(pid: pid_t, windowId: UInt32, frame: CGRect, sizeFirst: Bool) throws(AxError)
     /// Delivers the app's window notifications (`AxEvent`) to `handler`, on
     /// a thread of the implementation's choosing, until `stop()`. Subscribed
     /// on the app's element (windows created and destroyed), on each window
@@ -57,6 +62,15 @@ protocol WindowSystem: AnyObject, Sendable {
     /// (Dock, Finder, Spotlight…); `nil` when it can't be asked.
     func launchHasParentApp(pid: pid_t) -> Bool?
     var frontmostAppBundleId: String? { get }
+
+    // MARK: Time and display frames
+
+    /// Seconds, on the clock animations run by: real time on macOS, a
+    /// clock the test advances in the fake.
+    var now: TimeInterval { get }
+    /// Calls `onFrame` on the main actor once per display frame (at most
+    /// 60 Hz), until the ticker is stopped.
+    @MainActor func startFrameTicker(_ onFrame: @escaping @MainActor () -> Void) -> any FrameTicker
 
     // MARK: Screens and input
 
@@ -110,6 +124,12 @@ enum AxObservedElement: Sendable, Hashable {
 }
 
 protocol AxObservation: AnyObject, Sendable {
+    func stop()
+}
+
+/// A running `startFrameTicker`.
+@MainActor
+protocol FrameTicker: AnyObject {
     func stop()
 }
 

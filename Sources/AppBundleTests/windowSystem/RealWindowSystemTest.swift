@@ -32,6 +32,10 @@ struct RealWindowSystemTest {
         try await withRealHost { try await WindowSystemScenarios.anAppSnapsToItsSteps($0) }
     }
 
+    @Test func anAnimationFrameIsOneWriteOfEach() async throws {
+        try await withRealHost { try await WindowSystemScenarios.anAnimationFrameIsOneWriteOfEach($0) }
+    }
+
     @Test func aCloseIsSeenOnTheAppElement() async throws {
         try await withRealHost { try await WindowSystemScenarios.aCloseIsSeenOnTheAppElement($0) }
     }

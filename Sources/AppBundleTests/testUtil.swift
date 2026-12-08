@@ -48,6 +48,7 @@ func setUpWorkspacesForTests() {
     TestApp.shared.focusedWindow = nil
     TestApp.shared.windows = []
     installFakeWindowSystem()
+    WindowAnimator.shared = WindowAnimator()
 }
 
 /// macOS for the fast suite: a fresh `FakeWindowSystem` with `TestApp` running.

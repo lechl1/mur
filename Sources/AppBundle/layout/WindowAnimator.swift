@@ -1,7 +1,6 @@
 import AppKit
 import Common
 import Foundation
-import QuartzCore
 
 /// mur — spring-driven window animation (naru feel).
 ///
@@ -20,9 +19,8 @@ import QuartzCore
 /// then re-accelerated it. A mouse resize retargets the neighbours on every
 /// event, so they stuttered after the cursor instead of following it.
 ///
-/// **Frames are cheap.** Display-synced (`CADisplayLink`, capped at 60 Hz:
-/// every frame is an AX call into each app, and 120 Hz only doubled the
-/// backlog of a slow one), unchanged rounded rects are skipped, and an
+/// **Frames are cheap.** Display-synced (`WindowSystem.startFrameTicker`,
+/// at most 60 Hz), unchanged rounded rects are skipped, and an
 /// in-between frame is ONE size and ONE position write in the order that
 /// keeps the window inside the space it moves through (`sizeFirst`). The
 /// final frame uses the full size → position → size write.
@@ -61,7 +59,8 @@ import QuartzCore
 /// frame, so a window something else moved is still put back.
 @MainActor
 final class WindowAnimator {
-    static let shared = WindowAnimator()
+    /// A test starts from a fresh one (`setUpWorkspacesForTests`).
+    static var shared = WindowAnimator()
 
     /// Master switch: `enable-window-animations` in the config. Off, every
     /// window is placed at once.
@@ -95,18 +94,17 @@ final class WindowAnimator {
     /// `setAxFrame` when a frame's rounded pixels are unchanged.
     private var lastApplied: [WindowId: Rect] = [:]
     private func same(_ a: Rect?, _ b: Rect) -> Bool { a.map { $0.isClose(to: b, eps: 0.5) } ?? false }
-    /// Display-synced ticker (macOS 14+, type-erased to avoid an
-    /// availability annotation on the stored property); `timer` is the
-    /// macOS 13 fallback.
-    private var displayLink: AnyObject?
-    private var timer: Timer?
+    /// The display's frames (`WindowSystem.startFrameTicker`), while any
+    /// window animates.
+    private var ticker: (any FrameTicker)?
 
     /// Windows the animator is currently driving. The AX move/resize
     /// observers ignore notifications for these (via `isDrivingFrame`) so
     /// our own per-frame `setAxFrame`s don't cause refreshes.
     private(set) var animatingIds: Set<WindowId> = []
 
-    private func now() -> TimeInterval { Date().timeIntervalSinceReferenceDate }
+    /// The window system's clock: real time, or the fake's.
+    private func now() -> TimeInterval { windowSystem.now }
 
     /// Animate a whole set of windows to their (already-computed) targets.
     /// Every window's current position is read before any of them moves, so
@@ -231,35 +229,25 @@ final class WindowAnimator {
         if same(previous, r) { return }
         lastApplied[wid] = r
         let frame = frames.wrote(wid, at: now())
-        window.setAxFrameForAnimation(r, sizeFirst: previous.map { sizeFirst(from: $0, to: r) } ?? true) {
-            DispatchQueue.main.async { MainActor.assumeIsolated { WindowAnimator.shared.frames.landed(wid, frame) } }
+        window.setAxFrameForAnimation(r, sizeFirst: previous.map { sizeFirst(from: $0, to: r) } ?? true) { [weak self] in
+            // On the app's AX thread; the fake's app thread is the main one.
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { self?.frames.landed(wid, frame) }
+            } else {
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.frames.landed(wid, frame) } }
+            }
         }
     }
 
     private func startTicker() {
-        if displayLink != nil || timer != nil { return }
+        if ticker != nil { return }
         frames.resume(at: now())
-        if #available(macOS 14.0, *), let screen = NSScreen.main {
-            let link = screen.displayLink(target: self, selector: #selector(onDisplayTick))
-            link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
-            link.add(to: .main, forMode: .common)
-            displayLink = link
-        } else {
-            let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.tick() }
-            }
-            RunLoop.main.add(t, forMode: .common)
-            timer = t
-        }
+        ticker = windowSystem.startFrameTicker { [weak self] in self?.tick() }
     }
 
-    @objc private func onDisplayTick() { tick() }
-
     private func stopTicker() {
-        if #available(macOS 14.0, *) { (displayLink as? CADisplayLink)?.invalidate() }
-        displayLink = nil
-        timer?.invalidate()
-        timer = nil
+        ticker?.stop()
+        ticker = nil
     }
 
     private func tick() {

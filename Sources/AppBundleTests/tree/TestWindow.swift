@@ -76,6 +76,27 @@ final class TestWindow: Window, CustomStringConvertible {
     override func setAxFrame(_ topLeft: CGPoint?, _ size: CGSize?) {
         frameChangedElsewhere()
         frameWrites.append((topLeft, size))
+        fake.cancelAppThreadJobs(pid: app.pid, windowId: windowId)
         try? fake.setAxFrame(pid: app.pid, windowId: windowId, topLeft: topLeft, size: size)
+    }
+
+    /// In-between animation frames, as written (before the app answers them).
+    private(set) var animationFrames: [Rect] = []
+
+    /// As `MacWindow`: one size and one position write, on the app's thread
+    /// (`FakeWindowSystem.onAppThread`), `landed` once it is applied.
+    override func setAxFrameForAnimation(_ rect: Rect, sizeFirst: Bool, landed: @escaping @Sendable () -> Void) {
+        frameChangedElsewhere()
+        animationFrames.append(rect)
+        let (pid, windowId) = (app.pid, windowId)
+        let fake = fake
+        // The animator writes frames from the main actor.
+        MainActor.assumeIsolated {
+            fake.onAppThread(pid: pid, windowId: windowId) {
+                let frame = CGRect(x: rect.topLeftX, y: rect.topLeftY, width: rect.width, height: rect.height)
+                try? fake.setAxFrameForAnimation(pid: pid, windowId: windowId, frame: frame, sizeFirst: sizeFirst)
+                landed()
+            }
+        }
     }
 }

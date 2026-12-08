@@ -2,6 +2,7 @@ import AppKit
 import Common
 import os
 import PrivateApi
+import QuartzCore
 
 /// mur — the `WindowSystem` macOS provides: Accessibility, the window
 /// server (`CGWindowListCopyWindowInfo`), the kernel's process table,
@@ -47,6 +48,13 @@ final class RealWindowSystem: WindowSystem {
         guard let topLeft else { return }
         try write(element, Ax.topLeftCornerAttr, topLeft)
         if let size { try write(element, Ax.sizeAttr, size) }
+    }
+
+    func setAxFrameForAnimation(pid: pid_t, windowId: UInt32, frame: CGRect, sizeFirst: Bool) throws(AxError) {
+        guard let element = try axWindowElement(pid: pid, windowId: windowId) else { return }
+        if sizeFirst { try write(element, Ax.sizeAttr, frame.size) }
+        try write(element, Ax.topLeftCornerAttr, frame.origin)
+        if !sizeFirst { try write(element, Ax.sizeAttr, frame.size) }
     }
 
     func observeAx(pid: pid_t, on elements: Set<AxObservedElement>, _ handler: @escaping @Sendable (AxEvent) -> Void) -> (any AxObservation)? {
@@ -145,6 +153,14 @@ final class RealWindowSystem: WindowSystem {
 
     var frontmostAppBundleId: String? { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
 
+    // MARK: Time and display frames
+
+    var now: TimeInterval { Date().timeIntervalSinceReferenceDate }
+
+    @MainActor func startFrameTicker(_ onFrame: @escaping @MainActor () -> Void) -> any FrameTicker {
+        DisplayFrameTicker(onFrame)
+    }
+
     // MARK: Screens and input
 
     var screensHaveSeparateSpaces: Bool { NSScreen.screensHaveSeparateSpaces }
@@ -222,5 +238,43 @@ private final class RealAxObservation: AxObservation, @unchecked Sendable {
 
     func stop() {
         isStopped.withLock { $0 = true }
+    }
+}
+
+/// Display-synced on macOS 14+ (`CADisplayLink` of the main screen, capped
+/// at 60 Hz: every frame is an AX call into each animated app, and 120 Hz
+/// only doubled the backlog of a slow one); a 60 Hz timer before that, or
+/// with no screen.
+@MainActor
+private final class DisplayFrameTicker: NSObject, FrameTicker {
+    private let onFrame: @MainActor () -> Void
+    /// Type-erased to avoid an availability annotation on the stored property.
+    private var displayLink: AnyObject?
+    private var timer: Timer?
+
+    init(_ onFrame: @escaping @MainActor () -> Void) {
+        self.onFrame = onFrame
+        super.init()
+        if #available(macOS 14.0, *), let screen = NSScreen.main {
+            let link = screen.displayLink(target: self, selector: #selector(onDisplayFrame))
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+            link.add(to: .main, forMode: .common)
+            displayLink = link
+        } else {
+            let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.onFrame() }
+            }
+            RunLoop.main.add(t, forMode: .common)
+            timer = t
+        }
+    }
+
+    @objc private func onDisplayFrame() { onFrame() }
+
+    func stop() {
+        if #available(macOS 14.0, *) { (displayLink as? CADisplayLink)?.invalidate() }
+        displayLink = nil
+        timer?.invalidate()
+        timer = nil
     }
 }

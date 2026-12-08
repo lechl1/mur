@@ -53,6 +53,19 @@ import os
 ///   `hideApp`). A closed window leaves both (an NSWindow kept after its
 ///   close stays in the window server's list, off screen: on screen is
 ///   what the scenarios check).
+/// - **Animations run on a clock and play out in frames** (`now`,
+///   `startFrameTicker`, `advance(by:)`): the real `WindowAnimator` drives
+///   the fake windows frame by frame, at 60 Hz of the fake's clock, so a
+///   test sees a window halfway through its move, where the real screen
+///   would show it. An in-between frame is one size and one position write
+///   (`setAxFrameForAnimation`), each answered by the app (minimum, steps)
+///   and echoed, as on macOS.
+/// - **An app applies frames on its own thread, at its own pace**
+///   (`App.frameLatency`, `onAppThread`): `MacApp` writes a window's frames
+///   on the app's AX thread, a newer frame cancelling one not yet written.
+///   A slow app (Brave, IntelliJ) took longer than a display frame, and its
+///   windows trailed the active app's (AGENTS.md, "The windows of an
+///   animation move together"; `FrameBarrier`).
 final class FakeWindowSystem: WindowSystem, @unchecked Sendable {
     static let shared = FakeWindowSystem()
 
@@ -72,6 +85,9 @@ final class FakeWindowSystem: WindowSystem, @unchecked Sendable {
         var deliversWindowDestroyed = true
         /// The app's own size steps: a terminal's cell. Sizes snap down to them.
         var sizeStep: CGSize?
+        /// How long the app's AX thread takes to apply a frame of an
+        /// animation, on the fake's clock. 0: before the call returns.
+        var frameLatency: TimeInterval = 0
     }
 
     enum Drawing: Equatable {
@@ -105,6 +121,14 @@ final class FakeWindowSystem: WindowSystem, @unchecked Sendable {
         let handler: @Sendable (AxEvent) -> Void
     }
 
+    /// Work queued on an app's AX thread, due on the fake's clock.
+    fileprivate struct AppThreadJob {
+        let pid: pid_t
+        let windowId: UInt32
+        let due: TimeInterval
+        let work: @MainActor () -> Void
+    }
+
     fileprivate struct State {
         var apps: [pid_t: App] = [:]
         var windows: [UInt32: FakeWindow] = [:]
@@ -112,6 +136,10 @@ final class FakeWindowSystem: WindowSystem, @unchecked Sendable {
         var observers: [UUID: Observer] = [:]
         var pending: [(handler: @Sendable (AxEvent) -> Void, event: AxEvent)] = []
         var windowServerListCount = 0
+        /// The fake's clock. Starts at an arbitrary instant, moves only on `advance(by:)`.
+        var now: TimeInterval = 1_000_000
+        var appThreadJobs: [AppThreadJob] = []
+        var tickers: [ObjectIdentifier: FakeFrameTicker] = [:]
         let isTrusted = true
         let frontmostAppBundleId: String? = nil
         let screensHaveSeparateSpaces = true
@@ -199,6 +227,64 @@ final class FakeWindowSystem: WindowSystem, @unchecked Sendable {
 
     func answerDelay(_ pid: pid_t) -> Duration? { state.withLockUnchecked { $0.apps[pid]?.answerDelay } }
 
+    /// Runs `work` on the app's AX thread for this window: at once if the
+    /// app applies frames without delay, else once the fake's clock has
+    /// passed its `frameLatency`. A newer job for the same window cancels
+    /// one not yet run, as `MacApp`'s `setFrameJobs` do.
+    @MainActor
+    func onAppThread(pid: pid_t, windowId: UInt32, _ work: @escaping @MainActor () -> Void) {
+        let latency = state.withLockUnchecked { state in
+            state.appThreadJobs.removeAll { $0.pid == pid && $0.windowId == windowId }
+            let latency = state.apps[pid]?.frameLatency ?? 0
+            if latency > 0 { state.appThreadJobs.append(AppThreadJob(pid: pid, windowId: windowId, due: state.now + latency, work: work)) }
+            return latency
+        }
+        if latency <= 0 { work() }
+    }
+
+    /// A write of the window's whole frame: `MacApp.setAxFrame` cancels the
+    /// animation frame still waiting on the app's thread, which would
+    /// otherwise land after it and leave the window short of its target.
+    func cancelAppThreadJobs(pid: pid_t, windowId: UInt32) {
+        state.withLockUnchecked { $0.appThreadJobs.removeAll { $0.pid == pid && $0.windowId == windowId } }
+    }
+
+    /// One display frame, at 60 Hz.
+    static let frameInterval: TimeInterval = 1.0 / 60.0
+
+    /// Time passes: frame by frame, the apps apply what is due on their
+    /// threads, then every frame ticker (the animator) runs.
+    @MainActor
+    func advance(by seconds: TimeInterval) {
+        var left = seconds
+        while left > 1e-9 {
+            let dt = min(Self.frameInterval, left)
+            left -= dt
+            let (due, tickers) = state.withLockUnchecked { state in
+                state.now += dt
+                let now = state.now
+                let due = state.appThreadJobs.filter { $0.due <= now + 1e-9 }
+                state.appThreadJobs.removeAll { $0.due <= now + 1e-9 }
+                return (due, Array(state.tickers.values))
+            }
+            for job in due { job.work() }
+            for ticker in tickers { ticker.onFrame() }
+        }
+    }
+
+    /// Time passes until no animation runs, at most `limit`.
+    @MainActor
+    func runAnimations(limit: TimeInterval = 2) {
+        var spent: TimeInterval = 0
+        while spent < limit, state.withLockUnchecked({ !$0.tickers.isEmpty || !$0.appThreadJobs.isEmpty }) {
+            advance(by: Self.frameInterval)
+            spent += Self.frameInterval
+        }
+    }
+
+    /// Whether an animation's frames are still being played.
+    var isAnimating: Bool { state.withLockUnchecked { !$0.tickers.isEmpty } }
+
     /// What the real system does a moment later: the window server catches
     /// up with new windows and the queued notifications are delivered.
     func settle() {
@@ -252,6 +338,18 @@ final class FakeWindowSystem: WindowSystem, @unchecked Sendable {
         if let error { throw error }
     }
 
+    func setAxFrameForAnimation(pid: pid_t, windowId: UInt32, frame: CGRect, sizeFirst: Bool) throws(AxError) {
+        let error: AxError? = state.withLockUnchecked { state in
+            if let error = state.axFailure(pid) { return error }
+            guard state.windows[windowId]?.hasAxElement == true else { return nil }
+            if sizeFirst { state.resize(windowId, to: frame.size) }
+            state.move(windowId, to: frame.origin)
+            if !sizeFirst { state.resize(windowId, to: frame.size) }
+            return nil
+        }
+        if let error { throw error }
+    }
+
     func observeAx(pid: pid_t, on elements: Set<AxObservedElement>, _ handler: @escaping @Sendable (AxEvent) -> Void) -> (any AxObservation)? {
         let id = UUID()
         let canObserve = state.withLockUnchecked { state in
@@ -296,11 +394,35 @@ final class FakeWindowSystem: WindowSystem, @unchecked Sendable {
     func launchHasParentApp(pid: pid_t) -> Bool? { state.withLockUnchecked { $0.apps[pid]?.hasParentApp } }
     var frontmostAppBundleId: String? { state.withLockUnchecked { $0.frontmostAppBundleId } }
 
+    // MARK: WindowSystem: time and display frames
+
+    var now: TimeInterval { state.withLockUnchecked { $0.now } }
+
+    @MainActor func startFrameTicker(_ onFrame: @escaping @MainActor () -> Void) -> any FrameTicker {
+        let ticker = FakeFrameTicker(onFrame) { [weak self] ticker in
+            self?.state.withLockUnchecked { _ = $0.tickers.removeValue(forKey: ObjectIdentifier(ticker)) }
+        }
+        state.withLockUnchecked { $0.tickers[ObjectIdentifier(ticker)] = ticker }
+        return ticker
+    }
+
     // MARK: WindowSystem: screens and input
 
     var screensHaveSeparateSpaces: Bool { state.withLockUnchecked { $0.screensHaveSeparateSpaces } }
     var isLeftMouseButtonDown: Bool { state.withLockUnchecked { $0.isLeftMouseButtonDown } }
     var mouseLocation: CGPoint { state.withLockUnchecked { $0.mouseLocation } }
+}
+
+/// A frame ticker of the fake: runs on `advance(by:)`, once per frame.
+@MainActor
+final class FakeFrameTicker: FrameTicker {
+    fileprivate let onFrame: @MainActor () -> Void
+    private let onStop: (FakeFrameTicker) -> Void
+    init(_ onFrame: @escaping @MainActor () -> Void, onStop: @escaping (FakeFrameTicker) -> Void) {
+        self.onFrame = onFrame
+        self.onStop = onStop
+    }
+    func stop() { onStop(self) }
 }
 
 private final class FakeObservation: AxObservation, @unchecked Sendable {
