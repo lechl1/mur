@@ -56,43 +56,50 @@ final class MacApp: AbstractApp {
         // next getOrRegister call returns the cached entry immediately.
         let wipTimeoutNs: UInt64 = 1_500_000_000 // 1.5s
 
-        while true {
-            if let existing = allAppsMap[pid] { return existing }
-            try checkCancellation()
-            if let wip = wipPids[pid] {
-                let signaled = await Self.awaitOrTimeout(wip, nanoseconds: wipTimeoutNs)
-                if !signaled { return nil }
-                continue
-            }
-            let wip = AwaitableOneTimeBroadcastLatch()
-            wipPids[pid] = wip
+        // mur — one attempt per call. A registration that finished without an
+        // app (no AX subscription took: the process died, or refuses AX)
+        // stores nothing in `allAppsMap`, so looping back to the top started
+        // the next attempt at once: a Brave process that had quit while still
+        // listed spawned an AX thread after another for a day, 115% CPU and
+        // ~1500 threads alive at a time. `withAxDeadline` doesn't cancel the
+        // operation it stops waiting for, so nothing ever ended that loop.
+        // The next refresh tries again.
+        if let existing = allAppsMap[pid] { return existing }
+        try checkCancellation()
+        if let wip = wipPids[pid] {
+            let signaled = await Self.awaitOrTimeout(wip, nanoseconds: wipTimeoutNs)
+            return signaled ? allAppsMap[pid] : nil
+        }
+        let wip = AwaitableOneTimeBroadcastLatch()
+        wipPids[pid] = wip
 
-            let thread = Thread {
-                $axTaskLocalAppThreadToken.withValue(AxAppThreadToken(pid: pid, idForDebug: nsApp.idForDebug)) {
-                    let axApp = AXUIElementCreateApplication(nsApp.processIdentifier)
-                    // mur — every read on this thread waited AX's default
-                    // ~6s for a hung app, and the refresh waited with it.
-                    AXUIElementSetMessagingTimeout(axApp, axMessagingTimeout)
-                    let handlers: HandlerToNotifKeyMapping = unsafe [
-                        (refreshObs, [kAXWindowCreatedNotification, kAXFocusedWindowChangedNotification, kAXUIElementDestroyedNotification]),
-                    ]
-                    let job = RunLoopJob()
-                    let subscriptions = (try? unsafe AxSubscription.bulkSubscribe(nsApp, axApp, job, handlers)) ?? []
-                    let isGood = !subscriptions.isEmpty
-                    let app = isGood ? MacApp(nsApp, axApp, subscriptions, Thread.current) : nil
-                    Task { @MainActor in
-                        allAppsMap[pid] = app
-                        await wip.signalToAll()
-                        wipPids[pid] = nil
-                    }
-                    if isGood {
-                        CFRunLoopRun()
-                    }
+        let thread = Thread {
+            $axTaskLocalAppThreadToken.withValue(AxAppThreadToken(pid: pid, idForDebug: nsApp.idForDebug)) {
+                let axApp = AXUIElementCreateApplication(nsApp.processIdentifier)
+                // mur — every read on this thread waited AX's default
+                // ~6s for a hung app, and the refresh waited with it.
+                AXUIElementSetMessagingTimeout(axApp, axMessagingTimeout)
+                let handlers: HandlerToNotifKeyMapping = unsafe [
+                    (refreshObs, [kAXWindowCreatedNotification, kAXFocusedWindowChangedNotification, kAXUIElementDestroyedNotification]),
+                ]
+                let job = RunLoopJob()
+                let subscriptions = (try? unsafe AxSubscription.bulkSubscribe(nsApp, axApp, job, handlers)) ?? []
+                let isGood = !subscriptions.isEmpty
+                let app = isGood ? MacApp(nsApp, axApp, subscriptions, Thread.current) : nil
+                Task { @MainActor in
+                    allAppsMap[pid] = app
+                    await wip.signalToAll()
+                    wipPids[pid] = nil
+                }
+                if isGood {
+                    CFRunLoopRun()
                 }
             }
-            thread.name = "AxAppThread \(nsApp.idForDebug)"
-            thread.start()
         }
+        thread.name = "AxAppThread \(nsApp.idForDebug)"
+        thread.start()
+        let signaled = await Self.awaitOrTimeout(wip, nanoseconds: wipTimeoutNs)
+        return signaled ? allAppsMap[pid] : nil
     }
 
     /// Race `wip.await()` against a sleep. Returns `true` if the latch

@@ -451,6 +451,13 @@ loop alive, and both were learned from bugs that looked like layout bugs:
   another, so a hung app with three windows held a refresh for half a
   minute. That pass also skips the windows of an app in
   `unresponsiveApps`.
+- **Registering an app is one attempt per call** (`MacApp.getOrRegister`).
+  A registration that ends without an app (no AX subscription took: the
+  process died, or refuses AX) stores nothing, and the inherited loop went
+  straight back to the top and started another AX thread. `withAxDeadline`
+  stops waiting but doesn't cancel, so that loop never ended: a Brave
+  process that had quit spun up ~1500 threads at a time, 115% CPU, for a
+  day. A failed attempt now answers nil; the next refresh tries again.
 - **Coalesce, don't preempt.** `scheduleCancellableCompleteRefreshSession`
   used to cancel the refresh in flight on every incoming event. mur's own
   layout feeds that queue — `setAxFrame` → `AXMoved`/`AXResized` →
