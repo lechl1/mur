@@ -267,6 +267,19 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   most `usable / n` each from it, so a crowded strip shares the screen
   evenly instead of running off it. A window's own minimum is never cut.
 
+- **A window whose minimum can't fit moves, or floats**
+  (`OverflowingWindows.swift`, run by every layout pass before the
+  geometry). When the rows of a column can't all be as tall as their
+  windows' learned minimums (wide in portrait), or the columns can't all
+  be as wide as theirs, the most recently placed or focused window
+  involved (`zOrder`) moves: to a column of its own beside its column (a
+  row below in portrait) if it shared one, else to the last row of
+  another column, the nearest first. A move is made only if everything
+  fits afterwards, so nothing ping-pongs. Fitting nowhere, it floats,
+  recorded as an explicit float (like an alert) until the user tiles it:
+  80% of the screen on each axis, no bigger than its learned maximum, no
+  smaller than its minimum, centred (`overflowFloatFrame`).
+
 - **The rows fill the column** (the widths fill the row in portrait).
   `slotExtents` shares the slot axis by slot weight, but pins a row whose
   window can't be shorter (`minimumSizes`) or taller (`maximumSizes`) at
@@ -326,7 +339,8 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   destination, `isFinderProgressHeuristic`) floats from the start the same
   way: it used to take a row of a column, 88pt tall. Both are centred on
   their workspace's monitor when they open (`onscreenFrame`).
-  Otherwise mur never floats on
+  So does a window whose minimum size fits nowhere in the grid (see
+  above). Otherwise mur never floats on
   its own judgement: there is no float-by-default app list, no dialog float,
   and no "non-resizable" auto-float — that one measured a window once,
   floated it, and then floated every later window of its app, which left

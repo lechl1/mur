@@ -87,6 +87,9 @@ extension Workspace {
         let slotGap = CGFloat(context.resolvedGaps.inner.get(
             stackingLayout.shape.orientation == .landscape ? .v : .h,
         ))
+        // mur — a window whose minimum can't fit moves, or floats
+        // (`OverflowingWindows.swift`).
+        fixOverflowingMinimums(in: rect, innerGap: slotGap)
         // mur — a shape the user has sized before gets those sizes back
         // (`PreferredSizes.swift`).
         preferredSizeStore.layoutWillResolve(
