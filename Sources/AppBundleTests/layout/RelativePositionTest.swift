@@ -94,8 +94,8 @@ struct RelativePositionTest {
     @Test func anOldFileGetsKeysOnLoad() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("mur-rel-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: url) }
-        try #"{"version":1,"workspaces":{"1":[{"width":0.4,"windows":[{"appId":"app","title":"a"}]}]}}"#
-            .data(using: .utf8)!.write(to: url)
+        try Data(#"{"version":1,"workspaces":{"1":[{"width":0.4,"windows":[{"appId":"app","title":"a"}]}]}}"#.utf8)
+            .write(to: url)
         let store = ArrangementStore(url: url)
         #expect(store.workspaces["1"]?[0].windows[0].key != nil)
     }
