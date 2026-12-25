@@ -15,7 +15,12 @@ run() {
         | sed -E '/ [[:digit:]]+(:[[:digit:]]+)+/s/:/;/g' # Replace colons with semicolons in dates to avoid treating these lines as files in vim
 }
 
-if run --skip RealWindowSystemTest; then
+# Not in parallel: every suite's setup resets the one shared
+# `FakeWindowSystem`, and `.serialized` orders tests only within a suite, so
+# a suite running beside another lost its fake apps between its `init` and
+# its test (`aClosedProcessIsNotRunning` failed now and then). The whole run
+# takes under a second either way.
+if run --skip RealWindowSystemTest --no-parallel; then
     echo "✅ Swift tests have passed against the fake window system"
 else
     echo "❌ Swift tests have failed against the fake window system"

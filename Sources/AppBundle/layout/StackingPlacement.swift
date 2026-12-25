@@ -366,6 +366,9 @@ private func runCoordinatedRestore() async {
         var width: CGFloat?
         // Its row's saved weight, likewise.
         var height: CGFloat?
+        // Its entry in the saved arrangement, for where the windows already
+        // on the workspace were relative to it.
+        var entry: ArrangedWindow?
     }
     // Remembered cells still up for grabs, per app — see the fallback below.
     var appSpanPool: [String: [StoredWindowState]] = [:]
@@ -439,7 +442,9 @@ private func runCoordinatedRestore() async {
         var isAppPoolGuess = false
         var savedWidth: CGFloat?
         var savedHeight: CGFloat?
+        var savedEntry: ArrangedWindow?
         if let spot = claims[id] {
+            savedEntry = spot.entry
             recalled = StoredWindowState(
                 floating: false,
                 span: .single(lane: spot.path.column, slot: spot.path.row),
@@ -527,7 +532,7 @@ private func runCoordinatedRestore() async {
             ? state.workspace : curWs.name
         tiled.append(Tiled(
             window: window, workspace: targetWs, lane: state.span.lane0, slot: state.span.slot0,
-            width: savedWidth, height: savedHeight,
+            width: savedWidth, height: savedHeight, entry: savedEntry,
         ))
     }
 
@@ -549,12 +554,12 @@ private func runCoordinatedRestore() async {
                       layout.placements[id] != nil else { continue }
                 group.append(Tiled(
                     window: window, workspace: name, lane: spot.lane, slot: spot.slot,
-                    width: spot.width, height: spot.height,
+                    width: spot.width, height: spot.height, entry: spot.entry,
                 ))
             }
             for t in batch {
                 restoredThisRun[t.window.windowId] = RestoredSpot(
-                    workspace: name, lane: t.lane, slot: t.slot, width: t.width, height: t.height,
+                    workspace: name, lane: t.lane, slot: t.slot, width: t.width, height: t.height, entry: t.entry,
                 )
             }
         }
@@ -578,37 +583,18 @@ private func runCoordinatedRestore() async {
                 t.window.bind(to: workspace.rootTilingContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
             }
         }
-        // Rank stored lanes → contiguous columns; sort each column by stored
-        // slot → contiguous rows. CRITICAL: place columns in ASCENDING order.
-        // `place()` compacts lanes leftward after every call, so placing a
-        // high column while lower ones are still empty would shift it to
-        // column 0 and make the next columns collide there (all windows
-        // stacking in the first column). Ascending placement keeps every
-        // just-placed column adjacent to the previous one, so compaction is a
-        // no-op and the ranks are preserved.
-        //
-        // mur — rank against the CURRENT layout, not just this group. At
-        // startup the grid is empty after the detach above, so the free
-        // lanes are 0,1,2… and this is the historical behaviour. Later —
-        // one window opening into a workspace that already has columns —
-        // ranking to 0-based columns would drop the newcomer on top of a
-        // window that was already there. Take the first lane that is
-        // actually free instead.
-        var taken = Set(layout.usedLanes)
-        var laneRank: [Int: Int] = [:]
-        for lane in Set(group.map { $0.lane }).sorted() {
-            var column = (0 ..< layout.shape.lanes).first { !taken.contains($0) }
-            if column == nil { column = layout.appendLane() }
-            taken.insert(column!)
-            laneRank[lane] = column!
-        }
-        let byLane = Dictionary(grouping: group, by: { $0.lane })
-        for lane in byLane.keys.sorted() {
-            let column = laneRank[lane] ?? 0
-            for (row, t) in byLane[lane]!.sorted(by: { $0.slot < $1.slot }).enumerated() {
-                layout.place(t.window.windowId, at: .single(lane: column, slot: row))
-            }
-        }
+        // mur — EACH WINDOW GOES WHERE IT WAS RELATIVE TO ALL THE OTHERS
+        // (`placeRestoredGroup`): the windows of the group by their saved
+        // columns and rows, and the windows already on the workspace by what
+        // the saved entry remembers of them. Ranking the group into the free
+        // lanes put every restored window right of the ones already there.
+        placeRestoredGroup(
+            group.map { RestoredWindow(id: $0.window.windowId, lane: $0.lane, slot: $0.slot, entry: $0.entry, width: $0.width) },
+            in: layout,
+            relativeToPlaced: { entry in
+                arrangementStore.relativeToPlaced(entry, workspace: name, isPlaced: { layout.placements[$0] != nil && !groupIds.contains($0) })
+            },
+        )
         // Rows get their saved heights back, in a column where every row
         // has one (a newcomer without one would get an arbitrary share).
         let savedHeightById = Dictionary(
@@ -694,6 +680,7 @@ private struct RestoredSpot {
     let slot: Int
     let width: CGFloat?
     let height: CGFloat?
+    let entry: ArrangedWindow?
 }
 
 @MainActor private var restoredThisRun: [WindowId: RestoredSpot] = [:]
@@ -870,4 +857,48 @@ func persistWindowStateNow(
     captureArrangement(snapshot, into: arrangement)
     if Task.isCancelled { return }
     await captureAllTerminalSessions(snapshot, into: terminals)
+}
+
+/// A window of a restore group: where it was saved (a lane and a slot,
+/// compared only with the group's own), and its saved entry.
+struct RestoredWindow {
+    let id: WindowId
+    let lane: Int
+    let slot: Int
+    let entry: ArrangedWindow?
+    let width: CGFloat?
+}
+
+/// mur — place a restore group among the windows already in `layout`, one
+/// window at a time in saved order (columns left to right, rows top down),
+/// each where it was relative to everything placed so far
+/// (`placeRelative`): the group's own windows by the order of their saved
+/// lanes and slots, the others by what its entry remembers of them
+/// (`relativeToPlaced`). A window with nothing to go by (the first, on an
+/// empty workspace) opens a column after the others. On an empty workspace
+/// this is the old ranking: saved columns in order, saved rows in order.
+@MainActor
+func placeRestoredGroup(
+    _ group: [RestoredWindow],
+    in layout: StackingLayout,
+    relativeToPlaced: (ArrangedWindow) -> [WindowId: RelativeOffset],
+) {
+    let laneRank = Dictionary(uniqueKeysWithValues: Set(group.map(\.lane)).sorted().enumerated().map { ($1, $0) })
+    var placed: [RestoredWindow] = []
+    for t in group.sorted(by: { ($0.lane, $0.slot) < ($1.lane, $1.slot) }) {
+        var offsets = t.entry.map(relativeToPlaced) ?? [:]
+        for u in placed {
+            offsets[u.id] = RelativeOffset(
+                lanes: laneRank[u.lane]! - laneRank[t.lane]!,
+                slots: u.lane == t.lane ? -1 : 0,
+            )
+        }
+        let width = t.width ?? StackingLayout.defaultColumnWidth
+        if !layout.placeRelative(t.id, offsets, laneWeight: width, stripTotal: nil) {
+            let lane = (layout.usedLanes.last ?? -1) + 1
+            if lane >= layout.shape.lanes { _ = layout.appendLane() }
+            layout.place(t.id, at: .soleSlot(lane: lane))
+        }
+        placed.append(t)
+    }
 }

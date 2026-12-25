@@ -352,6 +352,28 @@ final class StackingLayout {
         /// window OPENING into a remembered spot: the others then shrink to
         /// make room only if they already fill the screen.
         let stripTotal: CGFloat?
+        /// Where windows were relative to it, recorded while both were on
+        /// screen (`RelativeOffset`), over what the lists above say. Set for
+        /// a window coming back into its spot in the saved arrangement; nil
+        /// in files written before it existed.
+        var relative: [WindowId: RelativeOffset]? = nil
+
+        /// Every window around it, with where it was: the lists above as
+        /// offsets (the nearest window above is a slot up, the column on
+        /// its left a lane left), then `relative` over them.
+        var offsets: [WindowId: RelativeOffset] {
+            var out: [WindowId: RelativeOffset] = [:]
+            for (i, id) in above.enumerated() { out[id] = RelativeOffset(lanes: 0, slots: -(i + 1)) }
+            for (i, id) in below.enumerated() { out[id] = RelativeOffset(lanes: 0, slots: i + 1) }
+            for (i, column) in left.enumerated() {
+                for id in column { out[id] = RelativeOffset(lanes: -(i + 1), slots: 0) }
+            }
+            for (i, column) in right.enumerated() {
+                for id in column { out[id] = RelativeOffset(lanes: i + 1, slots: 0) }
+            }
+            for (id, offset) in relative ?? [:] { out[id] = offset }
+            return out
+        }
     }
 
     private var parked: [WindowId: ParkedCell] = [:]
@@ -413,11 +435,10 @@ final class StackingLayout {
         parked.removeValue(forKey: windowId)
     }
 
-    /// Put a parked window back beside the windows it was parked next to:
-    /// in its old column under the nearest window that was above it (or
-    /// over the nearest one that was below), else in a column of its own
-    /// right of the nearest column that was on its left (or left of the
-    /// nearest one on its right). Its own column gets its old width back,
+    /// Put a parked window back among the windows it was parked next to,
+    /// where all of them say it was (`placeRelative`): a row of its old
+    /// column, or a column of its own between the columns that were on its
+    /// left and right. Its own column gets its old width back,
     /// and the others go back to the total they had — the close handed its
     /// width to them, this hands it back. `false` when none of those
     /// windows is still here: the caller places it like a new window.
@@ -428,40 +449,56 @@ final class StackingLayout {
 
     /// Place `windowId` at the spot `cell` describes — see `unpark`.
     func placeBeside(_ windowId: WindowId, _ cell: ParkedCell) -> Bool {
+        placeRelative(windowId, cell.offsets, laneWeight: cell.laneWeight, stripTotal: cell.stripTotal)
+    }
+
+    /// mur — PUT A WINDOW BACK AMONG ALL THE WINDOWS IT REMEMBERS, not
+    /// beside the first one found. `offsets` says where each window was
+    /// seen from this one; the spot that puts the fewest of those on the
+    /// wrong side, then keeps their distances closest, wins
+    /// (`RelativePosition.bestPlacement`). Anchoring on the nearest
+    /// neighbour alone put a window right of it, or under it, whatever the
+    /// others said. A row joins its column; a column of its own gets
+    /// `laneWeight`, and the others go back to the total they had
+    /// (`stripTotal`), or make room only if they fill the screen. `false`
+    /// when none of those windows is here: the caller places it like a new
+    /// window.
+    func placeRelative(
+        _ windowId: WindowId,
+        _ offsets: [WindowId: RelativeOffset],
+        laneWeight width: CGFloat,
+        stripTotal: CGFloat?,
+    ) -> Bool {
         guard placements[windowId] == nil else { return false }
-        func firstPlaced(_ ids: [WindowId]) -> TileSpan? { ids.lazy.compactMap { self.placements[$0] }.first }
-        if let a = firstPlaced(cell.above) {
-            place(windowId, at: .single(lane: a.lane0, slot: a.slot1 + 1))
-            return true
+        let used = usedLanes.filter { lane in windows(in: lane).contains { placements[$0]?.lane0 == lane } }
+        let mates = used.map { lane in windows(in: lane).filter { placements[$0]?.lane0 == lane } }
+        guard let spot = RelativePosition.bestPlacement(mates.map { $0.map { offsets[$0] } }) else { return false }
+        switch spot {
+            case .join(let i, let at):
+                let lane = used[i]
+                let slot = at < mates[i].count
+                    ? placements[mates[i][at]]!.slot0
+                    : mates[i].last.flatMap { placements[$0]?.slot1 }.map { $0 + 1 } ?? 0
+                place(windowId, at: .single(lane: lane, slot: slot))
+            case .newLane(let at):
+                let lane = at < used.count ? used[at] : (usedLanes.last ?? -1) + 1
+                if lane >= shape.lanes {
+                    _ = appendLane()
+                } else if usedLanes.contains(lane) {
+                    insertLane(at: lane)
+                }
+                let others = usedLanes
+                place(windowId, at: .soleSlot(lane: lane))
+                var weights: [CGFloat] = (0 ..< shape.lanes).map { laneWeight(lane: $0) }
+                let othersTotal = others.reduce(0.0) { $0 + weights[$1] }
+                let othersTarget = stripTotal.map { $0 - width }
+                    ?? (othersTotal >= Self.fillThreshold - 1e-6 ? 1 - width : othersTotal)
+                if othersTotal > 0, othersTarget > 0 {
+                    for l in others { weights[l] *= othersTarget / othersTotal }
+                }
+                weights[lane] = width
+                setLaneWeights(weights)
         }
-        if let b = firstPlaced(cell.below) {
-            place(windowId, at: .single(lane: b.lane0, slot: b.slot0))
-            return true
-        }
-        let lane: Int
-        if let l = cell.left.lazy.compactMap(firstPlaced).first {
-            lane = l.lane1 + 1
-        } else if let r = cell.right.lazy.compactMap(firstPlaced).first {
-            lane = r.lane0
-        } else {
-            return false
-        }
-        if lane >= shape.lanes {
-            _ = appendLane()
-        } else if usedLanes.contains(lane) {
-            insertLane(at: lane)
-        }
-        let others = usedLanes
-        place(windowId, at: .soleSlot(lane: lane))
-        var weights: [CGFloat] = (0 ..< shape.lanes).map { laneWeight(lane: $0) }
-        let othersTotal = others.reduce(0.0) { $0 + weights[$1] }
-        let othersTarget = cell.stripTotal.map { $0 - cell.laneWeight }
-            ?? (othersTotal >= Self.fillThreshold - 1e-6 ? 1 - cell.laneWeight : othersTotal)
-        if othersTotal > 0, othersTarget > 0 {
-            for l in others { weights[l] *= othersTarget / othersTotal }
-        }
-        weights[lane] = cell.laneWeight
-        setLaneWeights(weights)
         return true
     }
 

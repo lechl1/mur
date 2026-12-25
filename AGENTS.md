@@ -618,6 +618,21 @@ non-identity fields; `==` stays app + title + cwd):
   that cwd in other columns and come back as two columns.
 - **`height`**: the row's slot weight, set back when every row of a column
   has one.
+- **`key` + `relative`**: where every other window of the workspace was,
+  seen from this one (`RelativeOffset`: two columns right, a row up in
+  its column; lanes and slots, so rows and columns of each in portrait),
+  by the other entry's `key`, a name each entry keeps for good (titles
+  change and repeat). Every save rewrites the offsets between the windows
+  on screen; what a window said of a ghost stays as it was when both were
+  last open. A window coming back is placed against ALL of them
+  (`RelativePosition.bestPlacement`): the spot putting the fewest on the
+  wrong side, then keeping their distances closest. That covers a ghost in
+  `merge`, `takeGhostCell`, and the restore (`placeRestoredGroup`, which
+  places the group one window at a time among the windows already there).
+  Anchoring on one neighbour, or ranking the restored windows into the
+  free lanes, put a window right of or under the ones there whatever the
+  others said. `ParkedCell` (unpark, `ClosedElsewhere`) goes through the
+  same scoring (`placeRelative`), its lists read as offsets.
 - **`claudeSession`** (terminals): the Claude Code conversation the
   window runs (`ClaudeSessions.swift`), claimed right after pid + window
   id. Terminals in one repo, often rows of one column, share app and cwd,

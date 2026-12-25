@@ -44,6 +44,28 @@ struct ArrangedWindow: Codable, Hashable {
     /// "Claude Code" until the conversation renames it, so only this tells
     /// which saved row is whose.
     var claudeSession: String? = nil
+    /// The entry's own name, kept while the window lives and after, as a
+    /// ghost: what `relative` is keyed by. Titles change and are shared,
+    /// so they can't say which entry another remembers. nil only in files
+    /// written before it existed (`load` gives those one).
+    var key: String? = nil
+    /// mur — WHERE EVERY OTHER WINDOW OF THE WORKSPACE WAS, by `key`:
+    /// two columns right, a row up in this column (`RelativeOffset`).
+    /// Written at every save for each pair of windows on screen, and kept
+    /// for a window that has gone (a ghost) as it was when both were last
+    /// open. A returning window is placed against all of them
+    /// (`RelativePosition.bestPlacement`), not beside its nearest
+    /// neighbour only, and it keeps meaning the same when the columns
+    /// between them close or move.
+    var relative: [String: RelativeOffset]? = nil
+
+    static func newKey() -> String { String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12)) }
+
+    /// Where `other` was seen from this window, from either one's record.
+    func offset(to other: ArrangedWindow) -> RelativeOffset? {
+        guard let mine = key, let theirs = other.key else { return nil }
+        return relative?[theirs] ?? other.relative?[mine]?.inverted
+    }
 
     static func == (a: ArrangedWindow, b: ArrangedWindow) -> Bool {
         a.appId == b.appId && a.title == b.title && a.cwd == b.cwd
@@ -160,7 +182,15 @@ enum Arrangement {
         var i = 0
         for col in live {
             var cells: [Cell] = []
-            for w in col.windows {
+            for var w in col.windows {
+                // The live window is the entry it matched: it keeps that
+                // entry's key and what the entry remembers.
+                if let from = matched[i] {
+                    let entry = saved[from.column].windows[from.row]
+                    w.key = entry.key
+                    w.relative = entry.relative
+                }
+                if w.key == nil { w.key = ArrangedWindow.newKey() }
                 cells.append(Cell(window: w, from: matched[i], liveIndex: i))
                 i += 1
             }
@@ -179,7 +209,13 @@ enum Arrangement {
         for p in paths(saved) where !held.contains(p) {
             let col = saved[p.column]
             let ghost = Cell(window: col.windows[p.row].asGhost(), from: p, liveIndex: nil)
-            if let a = (0 ..< p.row).reversed().lazy.compactMap({ locate(Path(column: p.column, row: $0)) }).first {
+            let known = result.map { $0.cells.map { ghost.window.offset(to: $0.window) } }
+            if let spot = RelativePosition.bestPlacement(known) {
+                switch spot {
+                    case .join(let lane, let slot): result[lane].cells.insert(ghost, at: slot)
+                    case .newLane(let at): result.insert((col.width, [ghost]), at: at)
+                }
+            } else if let a = (0 ..< p.row).reversed().lazy.compactMap({ locate(Path(column: p.column, row: $0)) }).first {
                 result[a.column].cells.insert(ghost, at: a.row + 1)
             } else if let b = (p.row + 1 ..< col.windows.count).lazy.compactMap({ locate(Path(column: p.column, row: $0)) }).first {
                 result[b.column].cells.insert(ghost, at: b.row)
@@ -189,6 +225,28 @@ enum Arrangement {
                 result.insert((col.width, [ghost]), at: r)
             } else {
                 result.append((col.width, [ghost]))
+            }
+        }
+        // What the live windows say of each other now; what they said of
+        // the ghosts still here stays as it was when those were open.
+        let liveGrid = result.map { $0.cells.filter { $0.liveIndex != nil }.compactMap(\.window.key) }.filter { !$0.isEmpty }
+        let now = RelativePosition.offsets(liveGrid)
+        let ghostKeys = Set(result.flatMap { $0.cells.filter { $0.liveIndex == nil }.compactMap(\.window.key) })
+        let allKeys = Set(result.flatMap { $0.cells.compactMap(\.window.key) })
+        for c in result.indices {
+            for r in result[c].cells.indices {
+                let cell = result[c].cells[r]
+                guard let key = cell.window.key else { continue }
+                var w = cell.window
+                if cell.liveIndex == nil {
+                    // A ghost keeps what it saw, of the entries still here.
+                    w.relative = w.relative?.filter { allKeys.contains($0.key) }
+                } else {
+                    var rel = (w.relative ?? [:]).filter { ghostKeys.contains($0.key) }
+                    for (other, offset) in now[key] ?? [:] { rel[other] = offset }
+                    w.relative = rel
+                }
+                result[c].cells[r] = Cell(window: w, from: cell.from, liveIndex: cell.liveIndex)
             }
         }
         var liveAt: [Path: Int] = [:]
@@ -221,8 +279,26 @@ enum Arrangement {
             right: (p.column + 1 ..< columns.count).map(column),
             laneWeight: columns[p.column].width,
             stripTotal: nil,
+            relative: relativeIds(of: columns[p.column].windows[p.row], in: columns, windowAt: windowAt),
         )
         return (p, cell)
+    }
+}
+
+extension Arrangement {
+    /// What `entry` remembers of the windows on screen now, by their ids
+    /// (`windowAt`, nil for a ghost).
+    static func relativeIds(
+        of entry: ArrangedWindow,
+        in columns: [ArrangedColumn],
+        windowAt: (Path) -> WindowId?,
+    ) -> [WindowId: RelativeOffset] {
+        var out: [WindowId: RelativeOffset] = [:]
+        for p in paths(columns) {
+            guard let id = windowAt(p), let offset = entry.offset(to: columns[p.column].windows[p.row]) else { continue }
+            out[id] = offset
+        }
+        return out
     }
 }
 
@@ -346,6 +422,8 @@ final class ArrangementStore {
         let width: CGFloat
         /// Its row's saved weight, if the file has one.
         var height: CGFloat? = nil
+        /// The entry, for what it remembers of the others (`relative`).
+        var entry: ArrangedWindow? = nil
     }
 
     func claim(_ w: ArrangedWindow) -> Claim? { claimAll([w])[0] }
@@ -387,6 +465,7 @@ final class ArrangementStore {
             out[i] = Claim(
                 workspace: pick.ws, path: pick.path, isAppGuess: guess,
                 width: workspaces[pick.ws]![pick.path.column].width, height: pick.entry.height,
+                entry: pick.entry,
             )
         }
         for (i, w) in windows.enumerated() {
@@ -411,6 +490,16 @@ final class ArrangementStore {
         return out
     }
 
+    /// Where `entry` was relative to the windows placed on `workspace` that
+    /// the arrangement knows (by the last capture or claim), by window id.
+    func relativeToPlaced(_ entry: ArrangedWindow, workspace: String, isPlaced: (WindowId) -> Bool) -> [WindowId: RelativeOffset] {
+        let ids = liveIds[workspace] ?? [:]
+        return Arrangement.relativeIds(
+            of: entry, in: workspaces[workspace] ?? [],
+            windowAt: { ids[$0].flatMap { isPlaced($0) ? $0 : nil } },
+        )
+    }
+
     private static func claimKey(_ ws: String, _ p: Arrangement.Path) -> String { "\(ws)|\(p.column)|\(p.row)" }
 
     private struct OnDisk: Codable {
@@ -422,7 +511,15 @@ final class ArrangementStore {
     func load() {
         guard let data = try? Data(contentsOf: url),
               let decoded = try? JSONDecoder().decode(OnDisk.self, from: data) else { return }
-        workspaces = decoded.workspaces
+        workspaces = decoded.workspaces.mapValues { columns in
+            columns.map { col in
+                ArrangedColumn(width: col.width, windows: col.windows.map { w in
+                    var w = w
+                    if w.key == nil { w.key = ArrangedWindow.newKey() }
+                    return w
+                })
+            }
+        }
     }
 
     func save() {
