@@ -55,6 +55,10 @@ func moveWindowToWorkspace(
     let source = window.nodeWorkspace?.stackingLayout
     let origin = source.flatMap { moveOrigin(of: window.windowId, in: $0) }
     let (sourceLanesBefore, sourceTotalBefore) = (source?.usedLanes.count ?? 0, source?.usedLaneTotal ?? 0)
+    // Where it was among the windows it leaves, for a move back (`mountWhereItWas`).
+    if let source, let name = window.nodeWorkspace?.name {
+        workspaceVisits.recordLeaving(window.windowId, workspace: name, layout: source)
+    }
     _ = source?.remove(window.windowId)
     let targetContainer: NonLeafTreeNodeObject = window.isFloating ? targetWorkspace : targetWorkspace.rootTilingContainer
     window.bind(to: targetContainer, adaptiveWeight: WEIGHT_AUTO, index: index)

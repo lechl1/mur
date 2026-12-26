@@ -37,6 +37,7 @@ func setUpWorkspacesForTests() {
         .appendingPathComponent("mur-test-arrangement-\(ProcessInfo.processInfo.processIdentifier).json")
     try? FileManager.default.removeItem(at: arrangementFile)
     arrangementStore = ArrangementStore(url: arrangementFile)
+    workspaceVisits = WorkspaceVisits()
     windowSizeLimits.forgetAll()
 
     for workspace in Workspace.all {

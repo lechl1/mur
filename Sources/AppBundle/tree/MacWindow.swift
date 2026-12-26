@@ -190,6 +190,7 @@ final class MacWindow: Window {
         }
         returningWindowSpots.removeValue(forKey: windowId)
         lastKnownWindowTitles.removeValue(forKey: windowId)
+        workspaceVisits.forget(windowId)
         if let appId = macApp.rawAppBundleId { appInstanceCounts.closed(appId) }
         newInstanceWindowIds.remove(windowId)
         // mur — drop the dead window from any workspace's stackingLayout

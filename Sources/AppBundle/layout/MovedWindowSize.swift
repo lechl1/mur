@@ -59,9 +59,10 @@ func mountInOwnColumn(_ window: Window, in dest: Workspace, keeping sourceRect: 
 }
 
 /// mur — A WINDOW MOVED BACK TO A WORKSPACE IT HAS BEEN ON GOES WHERE IT
-/// WAS AMONG ITS WINDOWS (see AGENTS.md): every workspace keeps what the
-/// window remembers of its windows (`ArrangedWindow.away`), and the spot
-/// all of them agree on wins (`StackingLayout.relativeSpot`). A row of
+/// WAS AMONG ITS WINDOWS (see AGENTS.md): what it saw of them as it left
+/// (`WorkspaceVisits`), else what the arrangement keeps of it there
+/// (`ArrangedWindow.away`, across a restart), and the spot all of them
+/// agree on wins (`StackingLayout.relativeSpot`). A row of
 /// its old column takes an equal share of it; a column of its own keeps
 /// the size the window has (`mountInOwnColumn`'s rule). `false` when the
 /// workspace has no record of it or none of the windows it remembers is
@@ -69,13 +70,15 @@ func mountInOwnColumn(_ window: Window, in dest: Workspace, keeping sourceRect: 
 @MainActor
 func mountWhereItWas(_ window: Window, in dest: Workspace, keeping sourceRect: Rect?) -> Bool {
     let layout = dest.stackingLayout
-    guard layout.placements[window.windowId] == nil,
-          let offsets = arrangementStore.relativeOfWindow(
-              window.windowId, pid: (window as? MacWindow)?.macApp.pid, on: dest.name,
-              isPlaced: { layout.placements[$0] != nil },
-          ),
-          let spot = layout.relativeSpot(offsets)
-    else { return false }
+    guard layout.placements[window.windowId] == nil else { return false }
+    // The grid as it left wins over the file; the file adds the windows
+    // that grid didn't have.
+    var offsets = arrangementStore.relativeOfWindow(
+        window.windowId, pid: (window as? MacWindow)?.macApp.pid, on: dest.name,
+        isPlaced: { layout.placements[$0] != nil },
+    ) ?? [:]
+    for (id, offset) in workspaceVisits.offsets(of: window.windowId, on: dest.name) ?? [:] { offsets[id] = offset }
+    guard let spot = layout.relativeSpot(offsets) else { return false }
     switch spot {
         case .row(let lane, let slot):
             layout.place(window.windowId, at: .single(lane: lane, slot: slot))

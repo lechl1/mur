@@ -199,8 +199,14 @@ tree like i3/sway. This is a core design invariant: keep it that way.
     old column at an equal share, or a column of its own at its size.
     An away entry is the window's own: no other window takes it (a new
     window of the app, the restore's claims), it stays while the window
-    is open and goes when it closes. Without one, or with none of the
-    windows it remembers there, the rules below.
+    is open and goes when it closes. What the window saw of the grid as
+    it left (`WorkspaceVisits`, recorded by the move itself) wins over
+    the file: the file is saved by a later sweep, or not at all (a
+    sweep whose Claude scan misses its deadline, the startup restore),
+    and the left window of two, moved away and back, came back on the
+    right where an older save said. The file is the fallback across a
+    restart. Without either, or with none of the windows it remembers
+    there, the rules below.
   - **Or a row of the column at its old index, if its size hardly
     changes** (`mountMovedWindow`, `landingOfMovedWindow`): by
     `move-node-to-workspace`/`-monitor` (no entry point; a drop or an edge

@@ -103,6 +103,39 @@ final class MovedWindowLandingTest: XCTestCase {
         assertEquals(lanes(a), [[1, 2], [3]])
     }
 
+    /// The reported bug: the left window, moved away and back, came back on
+    /// the right. Nothing was saved since it got there (the sweep comes
+    /// later, or skips its save), and the file said an older order.
+    func testTheLeftWindowMovedBackIsLeftAgainWhateverTheFileSays() {
+        let a = workspace("a", rows: [1, 1], firstId: 1) // 1 | 2
+        let b = workspace("b", rows: [1], firstId: 10)
+        capture(["a": [[2], [1]], "b": [[10]]]) // saved before the user swapped them
+        move(1, to: b)
+        move(1, to: a)
+        assertEquals(lanes(a), [[1], [2]])
+    }
+
+    func testAWindowMovedBackWithNothingSavedGoesWhereItWas() {
+        let a = workspace("a", rows: [2, 1], firstId: 1) // 1, 2 | 3
+        let b = workspace("b", rows: [1], firstId: 10)
+        move(2, to: b)
+        move(2, to: a)
+        assertEquals(lanes(a), [[1, 2], [3]])
+    }
+
+    func testAClosedWindowIsForgotten() {
+        var visits = WorkspaceVisits()
+        let layout = StackingLayout(shape: .landscapeDefault)
+        layout.place(1, at: .soleSlot(lane: 0))
+        layout.place(2, at: .soleSlot(lane: 1))
+        visits.recordLeaving(1, workspace: "a", layout: layout)
+        visits.recordLeaving(2, workspace: "a", layout: layout)
+        assertEquals(visits.offsets(of: 1, on: "a"), [2: RelativeOffset(lanes: 1, slots: 0)])
+        visits.forget(2)
+        assertEquals(visits.offsets(of: 1, on: "a"), [:])
+        assertEquals(visits.offsets(of: 2, on: "a"), nil)
+    }
+
     func testAWindowNewToTheWorkspaceLandsAsBefore() {
         workspace("a", rows: [1, 1], firstId: 1)
         let b = workspace("b", rows: [1, 1, 1], firstId: 10)
