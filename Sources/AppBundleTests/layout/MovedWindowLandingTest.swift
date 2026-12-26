@@ -156,6 +156,19 @@ final class MovedWindowLandingTest: XCTestCase {
         assertEquals(lanes(a), [[1], [2]])
     }
 
+    /// It was on "a", but every window it remembers there has gone: no
+    /// spot to resolve, so it lands as it did before there were any.
+    func testAWindowWhoseWindowsAreAllGoneLandsAsBefore() {
+        let a = workspace("a", rows: [1, 1], firstId: 1) // 1 | 2
+        let b = workspace("b", rows: [1], firstId: 10)
+        move(1, to: b)
+        _ = a.stackingLayout.remove(2)
+        TestWindow.new(id: 3, parent: a.rootTilingContainer)
+        a.stackingLayout.place(3, at: .soleSlot(lane: 0))
+        move(1, to: a)
+        assertEquals(lanes(a), [[3], [1]]) // a column of its own after the others
+    }
+
     func testAWindowNewToTheWorkspaceLandsAsBefore() {
         workspace("a", rows: [1, 1], firstId: 1)
         let b = workspace("b", rows: [1, 1, 1], firstId: 10)
