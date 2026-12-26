@@ -807,6 +807,24 @@ ghosts. The sweep (`persistWindowStateNow`, `captureArrangement`,
 `captureAllTerminalSessions`) still gives up before any save once
 cancelled.
 
+**Every move and resize is saved at once, without asking any app**
+(`persistLayoutNow`, `persistLayoutSoon`). A move or a resize changes
+where windows are, never what they are, so the window memory and the
+arrangement are saved at the end of the main-actor turn that made it,
+under what the last sweep read (`cachedWindowStateSnapshot`: the last
+titles, cwds and Claude conversations): no Accessibility read, no Claude
+scan. A save that would write the same bytes writes nothing (the
+arrangement and the terminal sessions encode with sorted keys and
+compare; the window memory writes only when an entry changed). The full
+sweep follows `fullSweepAfterLayoutChange` (5s) after the last move, to
+refresh titles and conversations, and terminal sessions are left to it:
+saving a terminal without its conversation makes it a shell. The sweep
+used to be the only save: one per burst of moves, 400ms later, with every
+title read and the Claude scan (`pgrep`, `lsof`) each time, and no
+arrangement at all when that scan missed its deadline. No database: the
+state is a few hundred kilobytes of JSON, and the cost was never the
+writing.
+
 **A sweep reads each window once, and no app can hold it**
 (`WindowStateSnapshot.swift`). `takeWindowStateSnapshot` reads every
 title and every terminal's cwd ONCE, all apps at the same time, each app

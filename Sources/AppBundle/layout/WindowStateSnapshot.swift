@@ -129,3 +129,44 @@ private func scanClaude(_ facts: [TerminalWindowFacts]) -> ClaudeScan {
         hasProcessRecords: !running.isEmpty,
     )
 }
+
+/// mur — what the last sweep read, for the layout saves between sweeps
+/// (`persistLayoutNow`). The Claude half is from the last sweep whose scan
+/// finished: one that missed its deadline knows no conversation.
+@MainActor private var lastSweepTitles: [WindowId: String] = [:]
+@MainActor private var lastClaudeScan: (conversations: [WindowId: String], cwds: Set<String>, hasProcessRecords: Bool)? = nil
+
+@MainActor
+func rememberSweep(_ snapshot: WindowStateSnapshot) {
+    lastSweepTitles = snapshot.titles
+    if let cwds = snapshot.claudeCwds {
+        lastClaudeScan = (snapshot.conversations, cwds, snapshot.hasProcessRecords)
+    }
+}
+
+/// The tests' sweeps are their own.
+@MainActor
+func forgetLastSweep() {
+    lastSweepTitles = [:]
+    lastClaudeScan = nil
+}
+
+/// `windows` as the last sweep saw them, without asking any app: each
+/// title the last one read (`lastKnownWindowTitles`, else the sweep's, ""
+/// included), each terminal's last known cwd, the last Claude scan's
+/// conversations. nil before any sweep's Claude scan finished. A window
+/// neither knows a title of is left out, as a sweep leaves it out.
+@MainActor
+func cachedWindowStateSnapshot(_ windows: [Window]) -> WindowStateSnapshot? {
+    guard let scan = lastClaudeScan else { return nil }
+    var snapshot = WindowStateSnapshot()
+    for window in windows {
+        let id = window.windowId
+        if let title = lastKnownWindowTitles[id] ?? lastSweepTitles[id] { snapshot.titles[id] = title }
+        if isSessionRestoreTerminal(window), let cwd = knownTerminalCwd(id) { snapshot.cwds[id] = cwd }
+    }
+    snapshot.conversations = scan.conversations
+    snapshot.claudeCwds = scan.cwds
+    snapshot.hasProcessRecords = scan.hasProcessRecords
+    return snapshot
+}

@@ -605,9 +605,17 @@ final class ArrangementStore {
         }
     }
 
+    /// The bytes last written (or read): a save that would write the same
+    /// is skipped. Every move saves (`persistLayoutNow`).
+    private var lastSaved: Data? = nil
+
     func save() {
-        guard let data = try? JSONEncoder().encode(OnDisk(workspaces: workspaces)) else { return }
+        // Sorted keys: a dictionary's order differs from one save to the next.
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        guard let data = try? encoder.encode(OnDisk(workspaces: workspaces)), data != lastSaved else { return }
         try? writePrivately(data, to: url)
+        lastSaved = data
     }
 }
 

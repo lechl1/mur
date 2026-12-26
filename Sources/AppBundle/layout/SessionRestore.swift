@@ -92,9 +92,15 @@ final class TerminalSessionStore {
         for (cwd, group) in Dictionary(grouping: arr, by: \.cwd) { replace(cwd: cwd, with: group) }
     }
 
+    /// The bytes last written: a save that would write the same is skipped.
+    private var lastSaved: Data? = nil
+
     func save() {
-        guard let data = try? JSONEncoder().encode(all) else { return }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        guard let data = try? encoder.encode(all), data != lastSaved else { return }
         try? writePrivately(data, to: url)
+        lastSaved = data
     }
 }
 

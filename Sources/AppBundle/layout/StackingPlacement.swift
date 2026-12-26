@@ -701,6 +701,11 @@ private struct RestoredSpot {
 /// mode is over at the deadline OR once nothing is left to steer, whichever
 /// comes first — see `isStartupRestore` in `runCoordinatedRestore`.
 @MainActor private var restoreModeDeadline: Date?
+
+/// For the tests: restore mode over (saves merge, as they do then), or
+/// not started yet (as every test begins).
+@MainActor
+func setRestoreModeOverForTests(_ over: Bool) { restoreModeDeadline = over ? .distantPast : nil }
 @MainActor private var unclaimedRestoreEntries = 0
 
 /// True until the startup restore has run and every remembered window has
@@ -783,16 +788,78 @@ final class CoalescingRunner {
 
 @MainActor private let persistSweep = CoalescingRunner { await persistWindowStateNow() }
 
-/// Debounced full sweep. Safe to call from every command; the last call in
-/// a burst wins. Only the wait is cancelled: a sweep already running
-/// finishes, and one more follows it (`CoalescingRunner`).
+/// How long after the last move or resize the full sweep runs. The layout
+/// is saved at once (`persistLayoutSoon`); the sweep only refreshes what
+/// identifies each window (titles, cwds, Claude conversations), which a
+/// move doesn't change, so a burst of moves costs one.
+let fullSweepAfterLayoutChange: UInt64 = 5_000_000_000
+
+/// mur — SAVED AFTER EVERY MOVE AND RESIZE (see AGENTS.md). The layout is
+/// saved at the end of this main-actor turn (`persistLayoutSoon`), and a
+/// full sweep follows `fullSweepAfterLayoutChange` after the last call.
+/// Safe to call from every command. Only the sweep's wait is cancelled: a
+/// sweep already running finishes, and one more follows it
+/// (`CoalescingRunner`).
 @MainActor
 func persistWindowStateSoon() {
+    persistLayoutSoon()
     persistWindowStateTask?.cancel()
     persistWindowStateTask = Task { @MainActor in
-        try? await Task.sleep(nanoseconds: 400_000_000)
+        try? await Task.sleep(nanoseconds: fullSweepAfterLayoutChange)
         if Task.isCancelled { return }
         persistSweep.request()
+    }
+}
+
+@MainActor private var layoutSavePending = false
+
+/// The layout save of `persistLayoutNow`, once per main-actor turn however
+/// many moves it made. Before the first full sweep there is nothing to
+/// save the windows under: it asks for one.
+@MainActor
+func persistLayoutSoon() {
+    if layoutSavePending { return }
+    layoutSavePending = true
+    Task { @MainActor in
+        layoutSavePending = false
+        if !persistLayoutNow() { persistSweep.request() }
+    }
+}
+
+/// mur — SAVE WHERE EVERY WINDOW IS, WITHOUT ASKING ANY APP. A move or a
+/// resize changes where windows are and how big, never what they are, so
+/// this saves the window memory and the arrangement under what the last
+/// sweep read (`cachedWindowStateSnapshot`): no Accessibility read, no
+/// Claude scan, no file rewritten that didn't change. The full sweep
+/// read every title and ran the Claude scan (`pgrep`, `lsof`, the
+/// transcripts) for each burst of moves, and skipped the arrangement
+/// whenever that scan missed its deadline: a move back then went by an
+/// older order. Terminal sessions are left to the sweep: only it knows a
+/// terminal's conversation, and saving one without would make it a
+/// shell. `false` before the first sweep.
+@MainActor
+@discardableResult
+func persistLayoutNow(memory: WindowMemory = windowMemory, arrangement: ArrangementStore = arrangementStore) -> Bool {
+    let windows = Workspace.all.flatMap { ws in ws.stackingLayout.placements.keys.compactMap { Window.get(byId: $0) } }
+    guard let snapshot = cachedWindowStateSnapshot(windows) else { return false }
+    rememberCells(snapshot, in: memory)
+    _ = memory.save()
+    captureArrangement(snapshot, into: arrangement)
+    return true
+}
+
+/// Every placed window's cell in the window memory, under its title.
+@MainActor
+private func rememberCells(_ snapshot: WindowStateSnapshot, in memory: WindowMemory) {
+    for workspace in Workspace.all {
+        let layout = workspace.stackingLayout
+        for (windowId, span) in layout.placements {
+            guard let window = Window.get(byId: windowId), let title = snapshot.titles[windowId] else { continue }
+            memory.remember(
+                appId: window.app.rawAppBundleId ?? "", title: title,
+                workspace: workspace.name, shape: layout.shape, span: span,
+            )
+        }
     }
 }
 
@@ -843,17 +910,9 @@ func persistWindowStateNow(
     let windows = Workspace.all.flatMap { ws in ws.stackingLayout.placements.keys.compactMap { Window.get(byId: $0) } }
     let snapshot = await takeWindowStateSnapshot(windows, deadline: readDeadline)
     if Task.isCancelled { return }
-    for workspace in Workspace.all {
-        let layout = workspace.stackingLayout
-        for (windowId, span) in layout.placements {
-            guard let window = Window.get(byId: windowId), let title = snapshot.titles[windowId] else { continue }
-            memory.remember(
-                appId: window.app.rawAppBundleId ?? "", title: title,
-                workspace: workspace.name, shape: layout.shape, span: span,
-            )
-        }
-    }
-    memory.save()
+    rememberSweep(snapshot)
+    rememberCells(snapshot, in: memory)
+    _ = memory.save()
     captureArrangement(snapshot, into: arrangement)
     if Task.isCancelled { return }
     await captureAllTerminalSessions(snapshot, into: terminals)

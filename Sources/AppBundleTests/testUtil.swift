@@ -38,6 +38,8 @@ func setUpWorkspacesForTests() {
     try? FileManager.default.removeItem(at: arrangementFile)
     arrangementStore = ArrangementStore(url: arrangementFile)
     workspaceVisits = WorkspaceVisits()
+    forgetLastSweep()
+    setRestoreModeOverForTests(false)
     windowSizeLimits.forgetAll()
 
     for workspace in Workspace.all {

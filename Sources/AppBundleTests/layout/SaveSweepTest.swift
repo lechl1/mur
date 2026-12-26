@@ -84,4 +84,49 @@ final class SaveSweepTest: XCTestCase {
         await stores.sweep(readDeadline: 200_000_000)
         XCTAssertEqual(savedTitles(stores, among: ["Known one", "", "TestWindow(2)"]), ["Known one"])
     }
+
+    // MARK: every move and resize is saved at once, without asking any app
+
+    private func savedColumns(_ stores: Stores) -> [[WindowId?]] {
+        (stores.arrangement.workspaces["a"] ?? []).map { $0.windows.filter { $0.live != false }.map(\.windowId) }
+    }
+
+    func testAMoveIsSavedWithoutReadingATitle() async {
+        setRestoreModeOverForTests(true)
+        let stores = Stores()
+        defer { stores.remove() }
+        let (w1, w2) = twoColumns()
+        await stores.sweep()
+        XCTAssertEqual(savedColumns(stores), [[1], [2]])
+        // The user swaps them.
+        let layout = Workspace.get(byName: "a").stackingLayout
+        _ = layout.remove(1)
+        layout.place(1, at: .soleSlot(lane: 1))
+        XCTAssertTrue(persistLayoutNow(memory: stores.memoryStore, arrangement: stores.arrangement))
+        XCTAssertEqual(savedColumns(stores), [[2], [1]])
+        XCTAssertEqual(w1.titleReads, 1)
+        XCTAssertEqual(w2.titleReads, 1)
+    }
+
+    func testNothingIsSavedBeforeTheFirstSweep() {
+        let stores = Stores()
+        defer { stores.remove() }
+        _ = twoColumns()
+        XCTAssertFalse(persistLayoutNow(memory: stores.memoryStore, arrangement: stores.arrangement))
+        XCTAssertEqual(stores.arrangement.entryCount, 0)
+    }
+
+    /// Every move saves: a save that changes nothing writes nothing.
+    func testAnUnchangedArrangementIsNotRewritten() async {
+        setRestoreModeOverForTests(true)
+        let stores = Stores()
+        defer { stores.remove() }
+        _ = twoColumns()
+        await stores.sweep()
+        let file = stores.dir.appendingPathComponent("arrangement.json")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        try? FileManager.default.removeItem(at: file)
+        persistLayoutNow(memory: stores.memoryStore, arrangement: stores.arrangement)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
 }
