@@ -136,6 +136,26 @@ final class MovedWindowLandingTest: XCTestCase {
         assertEquals(visits.offsets(of: 2, on: "a"), nil)
     }
 
+    private func run(_ command: String) async throws {
+        _ = try await parseCommand(command).cmdOrDie.run(.defaultEnv, .emptyStdin)
+    }
+
+    /// The reported bug: moved by arrow keys (`stacking-move` over the
+    /// edge) to the next workspace and back, a window came back at the
+    /// edge it crossed, not where it had been.
+    func testAWindowMovedByArrowKeysBackGoesWhereItWas() async throws {
+        let a = workspace("a", rows: [1, 1], firstId: 1) // 1 | 2
+        let b = workspace("b", rows: [1], firstId: 10)
+        XCTAssertTrue(Window.get(byId: 1)!.focusWindow())
+        try await run("stacking-move down") // to b, at its top edge
+        XCTAssertEqual(lanes(b), [[1], [10]])
+        try await run("stacking-move right") // a row of 10's column
+        try await run("stacking-move right") // a column right of it
+        XCTAssertEqual(lanes(b), [[10], [1]])
+        try await run("stacking-move up") // back to a, from the right
+        assertEquals(lanes(a), [[1], [2]])
+    }
+
     func testAWindowNewToTheWorkspaceLandsAsBefore() {
         workspace("a", rows: [1, 1], firstId: 1)
         let b = workspace("b", rows: [1, 1, 1], firstId: 10)

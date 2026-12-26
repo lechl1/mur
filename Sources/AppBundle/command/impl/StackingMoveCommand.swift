@@ -47,6 +47,9 @@ private func crossWorkspaceOrMonitorFallback(
         focusFollowsWindow: true, failIfNoop: false,
         sourceRect: sourceRect,
         entry: entryPoint(into: dest, direction: direction, sourceRect: sourceRect, sourceWorkspace: sourceWorkspace),
+        // Back on a workspace it has been on: where it was there, not at
+        // the edge it crosses (`mountWhereItWas`).
+        rememberedFirst: true,
     )
     if let newSpan = dest.stackingLayout.placements[window.windowId] {
         StackingHud.shared.update(layout: dest.stackingLayout, span: newSpan)

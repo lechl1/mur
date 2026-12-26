@@ -191,7 +191,9 @@ tree like i3/sway. This is a core design invariant: keep it that way.
     the entered column as a row, at that column's width.
   - **Back on a workspace it has been on, it goes where it was among
     its windows** (`mountWhereItWas`), by `move-node-to-workspace`/
-    `-monitor` (a drop or an edge crossing still goes where it enters).
+    `-monitor` and by a `stacking-move` over the edge (the arrow keys:
+    `rememberedFirst`, the edge it crosses only where it has no spot
+    there). A drop still goes where it is dropped.
     Every workspace keeps the arrangement entry of a window that moved
     away (`ArrangedWindow.away`), with where every window there was seen
     from it, and the move places it against all of them that are still
