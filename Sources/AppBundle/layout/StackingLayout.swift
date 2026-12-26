@@ -469,19 +469,11 @@ final class StackingLayout {
         laneWeight width: CGFloat,
         stripTotal: CGFloat?,
     ) -> Bool {
-        guard placements[windowId] == nil else { return false }
-        let used = usedLanes.filter { lane in windows(in: lane).contains { placements[$0]?.lane0 == lane } }
-        let mates = used.map { lane in windows(in: lane).filter { placements[$0]?.lane0 == lane } }
-        guard let spot = RelativePosition.bestPlacement(mates.map { $0.map { offsets[$0] } }) else { return false }
+        guard placements[windowId] == nil, let spot = relativeSpot(offsets) else { return false }
         switch spot {
-            case .join(let i, let at):
-                let lane = used[i]
-                let slot = at < mates[i].count
-                    ? placements[mates[i][at]]!.slot0
-                    : mates[i].last.flatMap { placements[$0]?.slot1 }.map { $0 + 1 } ?? 0
+            case .row(let lane, let slot):
                 place(windowId, at: .single(lane: lane, slot: slot))
-            case .newLane(let at):
-                let lane = at < used.count ? used[at] : (usedLanes.last ?? -1) + 1
+            case .ownLane(let lane):
                 if lane >= shape.lanes {
                     _ = appendLane()
                 } else if usedLanes.contains(lane) {
@@ -500,6 +492,31 @@ final class StackingLayout {
                 setLaneWeights(weights)
         }
         return true
+    }
+
+    /// Where a window goes among the windows here, by where `offsets` says
+    /// each of them was seen from it (`RelativePosition.bestPlacement`), as
+    /// lane and slot numbers of this grid: a row inserted at `slot` of
+    /// `lane`, or a lane of its own inserted at `lane` (one past the last
+    /// used lane: after them). nil when none of those windows is here.
+    func relativeSpot(_ offsets: [WindowId: RelativeOffset]) -> RelativeSpot? {
+        let used = usedLanes.filter { lane in windows(in: lane).contains { placements[$0]?.lane0 == lane } }
+        let mates = used.map { lane in windows(in: lane).filter { placements[$0]?.lane0 == lane } }
+        guard let spot = RelativePosition.bestPlacement(mates.map { $0.map { offsets[$0] } }) else { return nil }
+        switch spot {
+            case .join(let i, let at):
+                let slot = at < mates[i].count
+                    ? placements[mates[i][at]]!.slot0
+                    : mates[i].last.flatMap { placements[$0]?.slot1 }.map { $0 + 1 } ?? 0
+                return .row(lane: used[i], slot: slot)
+            case .newLane(let at):
+                return .ownLane(at: at < used.count ? used[at] : (usedLanes.last ?? -1) + 1)
+        }
+    }
+
+    enum RelativeSpot: Equatable {
+        case row(lane: Int, slot: Int)
+        case ownLane(at: Int)
     }
 
     /// Squeeze out empty cells: shift used lanes leftward so they're

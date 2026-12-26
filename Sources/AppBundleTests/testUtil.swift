@@ -32,6 +32,11 @@ func setUpWorkspacesForTests() {
     moveSizeMemory = MoveSizeMemory()
     joinedColumnMemory = JoinedColumnMemory()
     preferredSizeStore.forgetAll()
+    // Never the user's ~/.config/mur/arrangement.json.
+    let arrangementFile = FileManager.default.temporaryDirectory
+        .appendingPathComponent("mur-test-arrangement-\(ProcessInfo.processInfo.processIdentifier).json")
+    try? FileManager.default.removeItem(at: arrangementFile)
+    arrangementStore = ArrangementStore(url: arrangementFile)
     windowSizeLimits.forgetAll()
 
     for workspace in Workspace.all {

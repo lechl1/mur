@@ -100,6 +100,66 @@ struct RelativePositionTest {
         #expect(store.workspaces["1"]?[0].windows[0].key != nil)
     }
 
+    // MARK: every workspace a window has been on keeps its entry
+
+    private func win(_ title: String, _ id: WindowId) -> ArrangedWindow {
+        ArrangedWindow(appId: "app", title: title, windowId: id, pid: 7)
+    }
+
+    @Test func aWindowMovedAwayKeepsItsEntryWithWhatItRemembers() {
+        let saved = Arrangement.merge(saved: [], live: [col(win("a", 1)), col(win("x", 9)), col(win("c", 3))]).columns
+        // x moves to another workspace.
+        let merged = Arrangement.merge(saved: saved, live: [col(win("a", 1)), col(win("c", 3))], heldElsewhere: [win("x", 9)]).columns
+        #expect(merged.map { $0.windows.map(\.title) } == [["a"], ["x"], ["c"]])
+        let x = merged[1].windows[0]
+        #expect(x.isAway)
+        #expect(x.offset(to: merged[0].windows[0]) == o(-1))
+        #expect(x.offset(to: merged[2].windows[0]) == o(1))
+    }
+
+    @Test func anAwayEntryStaysWhileItsWindowIsOpenAndGoesWhenItCloses() {
+        let saved = Arrangement.merge(saved: [], live: [col(win("a", 1)), col(win("x", 9))]).columns
+        let away = Arrangement.merge(saved: saved, live: [col(win("a", 1))], heldElsewhere: [win("x", 9)]).columns
+        // Open but on no screen (minimized on the other workspace).
+        let kept = Arrangement.merge(saved: away, live: [col(win("a", 1))], isOpen: { $0 == 9 }).columns
+        #expect(kept.flatMap(\.windows).contains { $0.title == "x" && $0.isAway })
+        // Closed: not a ghost here, its own workspace has that.
+        let gone = Arrangement.merge(saved: away, live: [col(win("a", 1))]).columns
+        #expect(gone.map { $0.windows.map(\.title) } == [["a"]])
+    }
+
+    @Test func aWindowBackFromAwayTakesItsOwnEntry() {
+        let saved = Arrangement.merge(saved: [], live: [col(win("a", 1)), col(win("x", 9))]).columns
+        let key = saved[1].windows[0].key
+        let away = Arrangement.merge(saved: saved, live: [col(win("a", 1))], heldElsewhere: [win("x renamed", 9)]).columns
+        let back = Arrangement.merge(saved: away, live: [col(win("a", 1)), col(win("x renamed", 9))]).columns
+        #expect(back.flatMap(\.windows).count == 2)
+        #expect(back[1].windows[0].key == key)
+        #expect(!back[1].windows[0].isAway)
+    }
+
+    @Test func noOtherWindowTakesAnAwayEntry() {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("mur-rel-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = ArrangementStore(url: url)
+        store.update(live: ["1": [col(win("a", 1)), col(win("x", 9))]], ids: ["1": [[1], [9]]], restoring: false)
+        store.update(
+            live: ["1": [col(win("a", 1))], "2": [col(win("x", 9))]],
+            ids: ["1": [[1]], "2": [[9]]], restoring: false,
+        )
+        #expect(store.workspaces["1"]!.flatMap(\.windows).contains { $0.title == "x" && $0.isAway })
+        // Another window of the app: no ghost to take, nothing to claim there.
+        #expect(store.takeGhostCell(appId: "app", workspace: "1", windowId: 20, isPlaced: { _ in true }) == nil)
+        #expect(store.ghostCount(appId: "app", isPlaced: { _ in true }) == 0)
+        #expect(store.claimAll([win("x", 9)])[0]?.workspace == "2")
+        #expect(Arrangement.match(saved: store.workspaces["1"]!, live: [w("other")]).values.allSatisfy {
+            !store.workspaces["1"]![$0.column].windows[$0.row].isAway
+        })
+        // Moving it back: where it was among the windows of "1".
+        #expect(store.relativeOfWindow(9, pid: 7, on: "1", isPlaced: { _ in true }) == [1: o(-1)])
+        #expect(store.relativeOfWindow(9, pid: 8, on: "1", isPlaced: { _ in true }) == nil)
+    }
+
     // MARK: the layout places by them
 
     @Test func placeRelativeOpensAColumnLeftOfTheWindowsItWasLeftOf() {

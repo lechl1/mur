@@ -189,6 +189,18 @@ tree like i3/sway. This is a core design invariant: keep it that way.
     a move right lands leftmost, left rightmost, up/down beside the column
     it was above or below, a drop where it was dropped. It used to join
     the entered column as a row, at that column's width.
+  - **Back on a workspace it has been on, it goes where it was among
+    its windows** (`mountWhereItWas`), by `move-node-to-workspace`/
+    `-monitor` (a drop or an edge crossing still goes where it enters).
+    Every workspace keeps the arrangement entry of a window that moved
+    away (`ArrangedWindow.away`), with where every window there was seen
+    from it, and the move places it against all of them that are still
+    there (`StackingLayout.relativeSpot`, `bestPlacement`): a row of its
+    old column at an equal share, or a column of its own at its size.
+    An away entry is the window's own: no other window takes it (a new
+    window of the app, the restore's claims), it stays while the window
+    is open and goes when it closes. Without one, or with none of the
+    windows it remembers there, the rules below.
   - **Or a row of the column at its old index, if its size hardly
     changes** (`mountMovedWindow`, `landingOfMovedWindow`): by
     `move-node-to-workspace`/`-monitor` (no entry point; a drop or an edge

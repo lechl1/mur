@@ -68,11 +68,13 @@ func moveWindowToWorkspace(
     if mountInGrid {
         if config.experimentalStackingLayout, !window.isFloating {
             // An entry point (a drop, a `stacking-move` over an edge) says
-            // where it goes; otherwise the column at its old index takes it as
-            // a row if its size hardly changes (`mountMovedWindow`).
+            // where it goes; otherwise where it was among the windows there,
+            // if it has been there (`mountWhereItWas`); otherwise the column
+            // at its old index takes it as a row if its size hardly changes
+            // (`mountMovedWindow`).
             if let entry {
                 mountInOwnColumn(window, in: targetWorkspace, keeping: sourceRect, entry: entry)
-            } else {
+            } else if !mountWhereItWas(window, in: targetWorkspace, keeping: sourceRect) {
                 mountMovedWindow(window, in: targetWorkspace, from: origin, keeping: sourceRect)
             }
         } else {

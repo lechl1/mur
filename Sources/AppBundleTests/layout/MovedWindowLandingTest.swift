@@ -68,6 +68,49 @@ final class MovedWindowLandingTest: XCTestCase {
         assertEquals(layout.placements[2]?.lane0, layout.usedLanes.last)
     }
 
+    /// The arrangement as a capture would record it, for windows 1, 2, …
+    /// of `TestApp` by id.
+    private func capture(_ workspaces: [String: [[WindowId]]]) {
+        let live = workspaces.mapValues { lanes in
+            lanes.map { ids in
+                ArrangedColumn(width: 0.3, windows: ids.map { ArrangedWindow(appId: "test", title: "w\($0)", windowId: $0, pid: 1) })
+            }
+        }
+        arrangementStore.update(live: live, ids: workspaces, restoring: false)
+    }
+
+    private func lanes(_ ws: Workspace) -> [[WindowId]] {
+        ws.stackingLayout.usedLanes.map { ws.stackingLayout.windows(in: $0) }
+    }
+
+    func testAWindowMovedBackGoesWhereItWasAmongItsWindows() {
+        let a = workspace("a", rows: [1, 1, 1], firstId: 1) // 1 | 2 | 3
+        let b = workspace("b", rows: [1], firstId: 10)
+        capture(["a": [[1], [2], [3]], "b": [[10]]])
+        move(2, to: b)
+        move(2, to: a)
+        assertEquals(lanes(a), [[1], [2], [3]])
+    }
+
+    func testAWindowMovedBackAfterASaveGoesWhereItWas() {
+        let a = workspace("a", rows: [2, 1], firstId: 1) // 1, 2 | 3
+        let b = workspace("b", rows: [1], firstId: 10)
+        capture(["a": [[1, 2], [3]], "b": [[10]]])
+        move(1, to: b)
+        // Saved while it is away: "a" keeps what it remembers.
+        capture(["a": [[2], [3]], "b": [[10], [1]]])
+        move(1, to: a)
+        assertEquals(lanes(a), [[1, 2], [3]])
+    }
+
+    func testAWindowNewToTheWorkspaceLandsAsBefore() {
+        workspace("a", rows: [1, 1], firstId: 1)
+        let b = workspace("b", rows: [1, 1, 1], firstId: 10)
+        capture(["a": [[1], [2]], "b": [[10], [11], [12]]])
+        move(1, to: b)
+        assertEquals(lanes(b), [[10], [11], [12], [1]])
+    }
+
     func testTolerance() {
         XCTAssertTrue(isWithinTolerance(120, of: 100, 0.25))
         XCTAssertTrue(isWithinTolerance(75, of: 100, 0.25))

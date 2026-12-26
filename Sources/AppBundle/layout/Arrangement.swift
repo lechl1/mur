@@ -58,6 +58,16 @@ struct ArrangedWindow: Codable, Hashable {
     /// neighbour only, and it keeps meaning the same when the columns
     /// between them close or move.
     var relative: [String: RelativeOffset]? = nil
+    /// mur — OPEN ON ANOTHER WORKSPACE NOW: the window moved away and
+    /// its entry here stays, with what it remembers of this workspace's
+    /// windows, so moving it back puts it where it was among them
+    /// (`ArrangementStore.relativeOfWindow`). Every workspace a window has
+    /// been on keeps one. Not a ghost: no other window takes it (a new
+    /// window of the app, the restore's claims), and it goes when its
+    /// window closes or comes back (`Arrangement.merge`).
+    var away: Bool? = nil
+
+    var isAway: Bool { away == true }
 
     static func newKey() -> String { String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12)) }
 
@@ -88,6 +98,12 @@ struct ArrangedWindow: Codable, Hashable {
         w.live = false
         return w
     }
+
+    func asAway() -> ArrangedWindow {
+        var w = asGhost()
+        w.away = true
+        return w
+    }
 }
 
 struct ArrangedColumn: Codable, Equatable {
@@ -106,22 +122,30 @@ enum Arrangement {
     }
 
     /// Pair each live window (by index into `live`) with a saved entry:
-    /// the same identity first, then an unclaimed entry of the same app —
-    /// the window was renamed (a browser showing another tab), it is still
-    /// that window.
+    /// the very same window first (`isSameWindow`), then the same
+    /// identity, then an unclaimed entry of the same app — the window was
+    /// renamed (a browser showing another tab), it is still that window.
+    /// An away entry is only ever its own window's.
     static func match(saved: [ArrangedColumn], live: [ArrangedWindow]) -> [Int: Path] {
         let all = paths(saved)
         var taken = Set<Path>()
         var out: [Int: Path] = [:]
         func entry(_ p: Path) -> ArrangedWindow { saved[p.column].windows[p.row] }
         for (i, w) in live.enumerated() {
-            if let p = all.first(where: { !taken.contains($0) && entry($0) == w }) {
+            if let p = all.first(where: { !taken.contains($0) && entry($0).isSameWindow(as: w) }) {
+                out[i] = p
+                taken.insert(p)
+            }
+        }
+        let claimable = all.filter { !entry($0).isAway }
+        for (i, w) in live.enumerated() where out[i] == nil {
+            if let p = claimable.first(where: { !taken.contains($0) && entry($0) == w }) {
                 out[i] = p
                 taken.insert(p)
             }
         }
         for (i, w) in live.enumerated() where out[i] == nil {
-            if let p = all.first(where: { !taken.contains($0) && entry($0).appId == w.appId }) {
+            if let p = claimable.first(where: { !taken.contains($0) && entry($0).appId == w.appId }) {
                 out[i] = p
                 taken.insert(p)
             }
@@ -160,18 +184,36 @@ enum Arrangement {
     /// The live arrangement, with every saved window that isn't live any
     /// more (a ghost) put back beside its old neighbours. `heldElsewhere`
     /// are windows live on another workspace: they moved, so they are no
-    /// ghost here. Returns the columns and, per path, the index into the
-    /// flattened `live` of the window there (ghosts have none).
+    /// ghost here. The very same window (`isSameWindow`) keeps its entry
+    /// here as an away entry, with what it remembers, among the others;
+    /// an away entry stays while its window is still open (`isOpen`, for
+    /// one that is on no workspace's screen just now: minimized, hidden)
+    /// and goes once it has closed. Returns the columns and, per path, the
+    /// index into the flattened `live` of the window there (ghosts and
+    /// away entries have none).
     static func merge(
         saved: [ArrangedColumn],
         live: [ArrangedColumn],
-        heldElsewhere: Set<ArrangedWindow> = [],
+        heldElsewhere: [ArrangedWindow] = [],
+        isOpen: (WindowId) -> Bool = { _ in false },
     ) -> (columns: [ArrangedColumn], liveAt: [Path: Int]) {
-        let liveKeys = Set(live.flatMap(\.windows))
-        let saved = saved
-            .map { ArrangedColumn(width: $0.width, windows: $0.windows.filter { !heldElsewhere.contains($0) || liveKeys.contains($0) }) }
-            .filter { !$0.windows.isEmpty }
         let flatLive = live.flatMap(\.windows)
+        let liveKeys = Set(flatLive)
+        let elsewhereKeys = Set(heldElsewhere)
+        func movedAway(_ e: ArrangedWindow) -> Bool {
+            if heldElsewhere.contains(where: { e.isSameWindow(as: $0) }) { return true }
+            return e.isAway && e.windowId.map(isOpen) == true
+        }
+        let saved = saved
+            .map { col in
+                ArrangedColumn(width: col.width, windows: col.windows.compactMap { e -> ArrangedWindow? in
+                    if flatLive.contains(where: { e.isSameWindow(as: $0) }) { return e }
+                    if movedAway(e) { return e.asAway() }
+                    if e.isAway { return nil }
+                    return elsewhereKeys.contains(e) && !liveKeys.contains(e) ? nil : e
+                })
+            }
+            .filter { !$0.windows.isEmpty }
         let matched = match(saved: saved, live: flatLive)
         struct Cell {
             let window: ArrangedWindow
@@ -266,7 +308,10 @@ enum Arrangement {
         in columns: [ArrangedColumn],
         windowAt: (Path) -> WindowId?,
     ) -> (path: Path, cell: StackingLayout.ParkedCell)? {
-        guard let p = paths(columns).first(where: { windowAt($0) == nil && columns[$0.column].windows[$0.row].appId == appId })
+        guard let p = paths(columns).first(where: {
+            let w = columns[$0.column].windows[$0.row]
+            return windowAt($0) == nil && w.appId == appId && !w.isAway
+        })
         else { return nil }
         let rows = columns[p.column].windows.indices
         func column(_ c: Int) -> [WindowId] {
@@ -321,7 +366,8 @@ final class ArrangementStore {
             .appendingPathComponent(".config/mur/arrangement.json")
     }
 
-    var entryCount: Int { workspaces.values.reduce(0) { $0 + $1.reduce(0) { $0 + $1.windows.count } } }
+    /// Entries a window may claim (away entries are their windows' own).
+    var entryCount: Int { workspaces.values.reduce(0) { $0 + $1.reduce(0) { $0 + $1.windows.count { !$0.isAway } } } }
 
     /// How many of `appId`'s windows were open at the last save (ghosts
     /// excluded): the windows of it a restore is waiting for.
@@ -335,18 +381,27 @@ final class ArrangementStore {
     /// `restoring`, the saved arrangement is the one being restored and
     /// must not be overwritten by a half-built screen: only learn which
     /// window is which entry.
-    func update(live: [String: [ArrangedColumn]], ids: [String: [[WindowId]]], restoring: Bool) {
+    func update(
+        live: [String: [ArrangedColumn]],
+        ids: [String: [[WindowId]]],
+        restoring: Bool,
+        isOpen: (WindowId) -> Bool = { _ in false },
+    ) {
         for (ws, cols) in live {
             let flatIds = (ids[ws] ?? []).flatMap { $0 }
             let saved = workspaces[ws] ?? []
             var at: [Arrangement.Path: WindowId] = [:]
             if restoring {
-                for (i, p) in Arrangement.match(saved: saved, live: cols.flatMap(\.windows)) where i < flatIds.count {
+                // An away entry's window is on this workspace only because
+                // every window starts on the active one.
+                for (i, p) in Arrangement.match(saved: saved, live: cols.flatMap(\.windows))
+                    where i < flatIds.count && !saved[p.column].windows[p.row].isAway
+                {
                     at[p] = flatIds[i]
                 }
             } else {
-                let elsewhere = Set(live.filter { $0.key != ws }.values.flatMap { $0.flatMap(\.windows) })
-                let merged = Arrangement.merge(saved: saved, live: cols, heldElsewhere: elsewhere)
+                let elsewhere = live.filter { $0.key != ws }.values.flatMap { $0.flatMap(\.windows) }
+                let merged = Arrangement.merge(saved: saved, live: cols, heldElsewhere: elsewhere, isOpen: isOpen)
                 workspaces[ws] = merged.columns
                 for (p, i) in merged.liveAt where i < flatIds.count { at[p] = flatIds[i] }
             }
@@ -355,9 +410,9 @@ final class ArrangementStore {
         if !restoring {
             // A workspace with nothing open keeps its ghosts, minus windows
             // that are open somewhere else now.
-            let allLive = Set(live.values.flatMap { $0.flatMap(\.windows) })
+            let allLive = live.values.flatMap { $0.flatMap(\.windows) }
             for ws in workspaces.keys where live[ws] == nil {
-                workspaces[ws] = Arrangement.merge(saved: workspaces[ws] ?? [], live: [], heldElsewhere: allLive).columns
+                workspaces[ws] = Arrangement.merge(saved: workspaces[ws] ?? [], live: [], heldElsewhere: allLive, isOpen: isOpen).columns
                 liveIds[ws] = [:]
             }
             save()
@@ -383,7 +438,8 @@ final class ArrangementStore {
         workspaces.reduce(0) { sum, entry in
             let ids = liveIds[entry.key] ?? [:]
             return sum + Arrangement.paths(entry.value).count { p in
-                entry.value[p.column].windows[p.row].appId == appId && !(ids[p].map(isPlaced) ?? false)
+                let w = entry.value[p.column].windows[p.row]
+                return w.appId == appId && !w.isAway && !(ids[p].map(isPlaced) ?? false)
             }
         }
     }
@@ -400,7 +456,7 @@ final class ArrangementStore {
             let ids = liveIds[ws] ?? [:]
             for p in Arrangement.paths(columns) {
                 let w = columns[p.column].windows[p.row]
-                guard w.appId == appId, !(ids[p].map(isPlaced) ?? false) else { continue }
+                guard w.appId == appId, !w.isAway, !(ids[p].map(isPlaced) ?? false) else { continue }
                 ghosts.append((ws, w.title))
             }
         }
@@ -451,6 +507,8 @@ final class ArrangementStore {
                 let columns = workspaces[ws] ?? []
                 for p in Arrangement.paths(columns) where !claimed.contains(Self.claimKey(ws, p)) {
                     let entry: Entry = (ws, p, columns[p.column].windows[p.row])
+                    // Its window is open on another workspace: not one to restore here.
+                    if entry.entry.isAway { continue }
                     if entry.entry.live == false { ghosts.append(entry) } else { open.append(entry) }
                 }
             }
@@ -500,6 +558,31 @@ final class ArrangementStore {
         )
     }
 
+    /// mur — WHERE A WINDOW MOVED BACK TO `workspace` WAS AMONG ITS
+    /// WINDOWS: its entry there (the one the last capture saw it in, or
+    /// the away entry it left behind), as offsets to the windows placed
+    /// there now. nil when the workspace has no entry for it or none of
+    /// the windows it remembers is there.
+    func relativeOfWindow(
+        _ windowId: WindowId,
+        pid: Int32?,
+        on workspace: String,
+        isPlaced: (WindowId) -> Bool,
+    ) -> [WindowId: RelativeOffset]? {
+        let columns = workspaces[workspace] ?? []
+        let ids = liveIds[workspace] ?? [:]
+        let path = ids.first(where: { $0.value == windowId })?.key ?? Arrangement.paths(columns).first { p in
+            let w = columns[p.column].windows[p.row]
+            return w.isAway && w.windowId == windowId && (pid == nil || w.pid == nil || w.pid == pid)
+        }
+        guard let path else { return nil }
+        let offsets = Arrangement.relativeIds(
+            of: columns[path.column].windows[path.row], in: columns,
+            windowAt: { ids[$0].flatMap { $0 != windowId && isPlaced($0) ? $0 : nil } },
+        )
+        return offsets.isEmpty ? nil : offsets
+    }
+
     private static func claimKey(_ ws: String, _ p: Arrangement.Path) -> String { "\(ws)|\(p.column)|\(p.row)" }
 
     private struct OnDisk: Codable {
@@ -528,7 +611,8 @@ final class ArrangementStore {
     }
 }
 
-@MainActor let arrangementStore = ArrangementStore()
+/// A `var` so the tests put one in a temporary file instead of the user's.
+@MainActor var arrangementStore = ArrangementStore()
 
 /// The identity mur saves a window under.
 @MainActor
@@ -588,5 +672,5 @@ func captureArrangement(_ snapshot: WindowStateSnapshot, into store: Arrangement
     }
     // Cancelled, a sweep gives up before saving (`persistWindowStateNow`).
     if Task.isCancelled { return }
-    store.update(live: live, ids: ids, restoring: isRestoringWindowState)
+    store.update(live: live, ids: ids, restoring: isRestoringWindowState, isOpen: { Window.get(byId: $0) != nil })
 }

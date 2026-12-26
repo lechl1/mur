@@ -58,6 +58,44 @@ func mountInOwnColumn(_ window: Window, in dest: Workspace, keeping sourceRect: 
     layout.placeInOwnLane(window.windowId, at: lane, width: width)
 }
 
+/// mur — A WINDOW MOVED BACK TO A WORKSPACE IT HAS BEEN ON GOES WHERE IT
+/// WAS AMONG ITS WINDOWS (see AGENTS.md): every workspace keeps what the
+/// window remembers of its windows (`ArrangedWindow.away`), and the spot
+/// all of them agree on wins (`StackingLayout.relativeSpot`). A row of
+/// its old column takes an equal share of it; a column of its own keeps
+/// the size the window has (`mountInOwnColumn`'s rule). `false` when the
+/// workspace has no record of it or none of the windows it remembers is
+/// there: the caller places it as before.
+@MainActor
+func mountWhereItWas(_ window: Window, in dest: Workspace, keeping sourceRect: Rect?) -> Bool {
+    let layout = dest.stackingLayout
+    guard layout.placements[window.windowId] == nil,
+          let offsets = arrangementStore.relativeOfWindow(
+              window.windowId, pid: (window as? MacWindow)?.macApp.pid, on: dest.name,
+              isPlaced: { layout.placements[$0] != nil },
+          ),
+          let spot = layout.relativeSpot(offsets)
+    else { return false }
+    switch spot {
+        case .row(let lane, let slot):
+            layout.place(window.windowId, at: .single(lane: lane, slot: slot))
+            if let span = layout.placements[window.windowId] {
+                layout.keepSlotShare(1 / CGFloat(layout.slotCount(in: span.lane0)), lane: span.lane0, slot: span.slot0)
+            }
+        case .ownLane(let lane):
+            let avail = dest.workspaceMonitor.visibleRectPaddedByOuterGaps
+            let landscape = layout.shape.orientation == .landscape
+            let axis = landscape ? avail.width : avail.height
+            let width: CGFloat = if let sourceRect, axis > 0 {
+                (landscape ? sourceRect.width : sourceRect.height) / axis
+            } else {
+                StackingLayout.defaultColumnWidth
+            }
+            layout.placeInOwnLane(window.windowId, at: lane, width: width)
+    }
+    return true
+}
+
 /// mur — a window extracted into a new column of the same workspace keeps
 /// the width it rendered at; the other columns shrink to make room.
 @MainActor
