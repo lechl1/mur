@@ -119,6 +119,22 @@ struct FakeWindowSystemQuirkTest {
         ])
     }
 
+    /// The lock screen, the screensaver, the displays sleeping: a moment
+    /// later, like the app events; locking shows at once.
+    @Test func goingAwayIsSeen() {
+        let log = WorkspaceEventLog()
+        let observation = fake.observeWorkspace { log.append($0) }
+        defer { observation.stop() }
+        fake.setAway(.screensaver)
+        fake.setAway(.screenLocked)
+        #expect(fake.isScreenLocked)
+        fake.setAway(.screensaver, false)
+        fake.settle()
+        #expect(log.take() == [.away(.screensaver), .away(.screenLocked), .back(.screensaver)])
+        fake.setAway(.screenLocked, false)
+        #expect(!fake.isScreenLocked)
+    }
+
     /// Quitting (`terminate`, as ⌘Q): its windows close with it and their
     /// elements are destroyed, its process is gone, it is no longer
     /// frontmost; `NSRunningApplication` still answers, terminated.

@@ -165,6 +165,7 @@ final class FakeWindowSystem: WindowSystem, @unchecked Sendable {
         var tickers: [ObjectIdentifier: FakeFrameTicker] = [:]
         let isTrusted = true
         let screensHaveSeparateSpaces = true
+        var isScreenLocked = false
         let isLeftMouseButtonDown = false
         let mouseLocation: CGPoint = .zero
     }
@@ -291,6 +292,16 @@ final class FakeWindowSystem: WindowSystem, @unchecked Sendable {
             app.isHidden = value
             state.apps[pid] = app
             state.workspacePending.append(value ? .hidden(pid: pid, bundleId: app.bundleId) : .unhidden(pid: pid, bundleId: app.bundleId))
+        }
+    }
+
+    /// The user goes away (the lock screen, the screensaver, the displays
+    /// sleeping) or comes back: `away` / `back`. Locking also sets
+    /// `isScreenLocked`.
+    func setAway(_ reason: AwayReason, _ value: Bool = true) {
+        state.withLockUnchecked { state in
+            if reason == .screenLocked { state.isScreenLocked = value }
+            state.workspacePending.append(value ? .away(reason) : .back(reason))
         }
     }
 
@@ -522,6 +533,7 @@ final class FakeWindowSystem: WindowSystem, @unchecked Sendable {
     // MARK: WindowSystem: screens and input
 
     var screensHaveSeparateSpaces: Bool { state.withLockUnchecked { $0.screensHaveSeparateSpaces } }
+    var isScreenLocked: Bool { state.withLockUnchecked { $0.isScreenLocked } }
     var isLeftMouseButtonDown: Bool { state.withLockUnchecked { $0.isLeftMouseButtonDown } }
     var mouseLocation: CGPoint { state.withLockUnchecked { $0.mouseLocation } }
 }

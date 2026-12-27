@@ -176,6 +176,10 @@ final class RealWindowSystem: WindowSystem {
     // MARK: Screens and input
 
     var screensHaveSeparateSpaces: Bool { NSScreen.screensHaveSeparateSpaces }
+    var isScreenLocked: Bool {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        return (session?["CGSSessionScreenIsLocked"] as? NSNumber)?.boolValue ?? false
+    }
     var isLeftMouseButtonDown: Bool { NSEvent.pressedMouseButtons == 1 }
     var mouseLocation: CGPoint { NSEvent.mouseLocation }
 }
@@ -327,13 +331,29 @@ private final class RealWorkspaceObservation: WorkspaceObservation, @unchecked S
             (NSWorkspace.didUnhideApplicationNotification, { let (p, b) = app($0); return .unhidden(pid: p, bundleId: b) }),
             (NSWorkspace.didTerminateApplicationNotification, { let (p, b) = app($0); return .terminated(pid: p, bundleId: b) }),
             (NSWorkspace.activeSpaceDidChangeNotification, { _ in .activeSpaceChanged }),
+            (NSWorkspace.screensDidSleepNotification, { _ in .away(.displaysAsleep) }),
+            (NSWorkspace.screensDidWakeNotification, { _ in .back(.displaysAsleep) }),
         ]
         tokens = kinds.map { name, event in
             center.addObserver(forName: name, object: nil, queue: .main) { handler(event($0)) }
         }
+        // The lock screen and the screensaver say so only to the
+        // distributed center.
+        let distributed: [(String, WorkspaceEvent)] = [
+            ("com.apple.screenIsLocked", .away(.screenLocked)),
+            ("com.apple.screenIsUnlocked", .back(.screenLocked)),
+            ("com.apple.screensaver.didstart", .away(.screensaver)),
+            ("com.apple.screensaver.didstop", .back(.screensaver)),
+        ]
+        distributedTokens = distributed.map { name, event in
+            DistributedNotificationCenter.default().addObserver(forName: .init(name), object: nil, queue: .main) { _ in handler(event) }
+        }
     }
+
+    private let distributedTokens: [any NSObjectProtocol]
 
     func stop() {
         for token in tokens { NSWorkspace.shared.notificationCenter.removeObserver(token) }
+        for token in distributedTokens { DistributedNotificationCenter.default().removeObserver(token) }
     }
 }

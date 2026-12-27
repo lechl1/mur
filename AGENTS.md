@@ -794,6 +794,17 @@ quitting with ten windows, not ten on the main thread) and at once when
 mur quits (`flush`, beside `PreferredSizes`'), so a mur restarted in
 between still knows them; records older than the span are dropped on load.
 
+**Time away doesn't count** (`AwayTime.swift`). Those spans (a close
+elsewhere's 10 minutes, a relaunch's 10 minutes, a fresh launch's 60s)
+exist to tell a window coming back from one the user just opened, and
+the user opens nothing while away: they count only time with the screen
+unlocked, no screensaver and the displays awake (`WorkspaceEvent.away` /
+`.back`, NSWorkspace's screen sleep and the distributed center's lock
+and screensaver notifications). depot reinstalled filemanager under the
+screensaver: its process started at 21:13, its window reached mur at
+21:37 when the user was back, every span long past, and it opened on the
+focused workspace.
+
 **A window that raises its app's count is new, and stays where it opened**
 (`AppInstanceCounts.swift`). Restore mode and a relaunched app both steer
 windows mur is waiting for — and a ⌘N Ghostty window in a saved repo

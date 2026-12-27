@@ -66,6 +66,19 @@ struct ClosedElsewhereTest {
         #expect(closed.take(app: brave, title: "GitHub", isRunning: gone, at: t0 + 32)?.workspace == "2")
     }
 
+    /// filemanager, reinstalled while the screensaver ran: closed at 21:12,
+    /// its window back at 21:37, a minute after the user. It opened on the
+    /// focused workspace.
+    @Test func timeAwayDoesNotCount() {
+        let closed = ClosedElsewhere()
+        var away = AwayTime()
+        away.note(.screensaver, away: true, at: t0 + 30)
+        away.note(.screensaver, away: false, at: t0 + 24 * 60)
+        closed.away = { away }
+        closed.noteClosed(app: mail, pid: 1, title: "Inbox", spot: spot("6"), at: t0)
+        #expect(closed.take(app: mail, title: "Inbox", isRunning: gone, at: t0 + 25 * 60)?.workspace == "6")
+    }
+
     @Test func nothingMatchesAfterTheSpan() {
         let closed = ClosedElsewhere()
         closed.noteClosed(app: mail, pid: 1, title: "Inbox", spot: spot("6"), at: t0)

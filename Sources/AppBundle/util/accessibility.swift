@@ -37,14 +37,9 @@ func checkAccessibilityPermissions() async throws {
 /// matter: the lock screen never takes windows away (`lockScreenAppBundleId`).
 @MainActor
 func waitForScreenUnlock() async throws {
-    guard isScreenLocked() else { return }
+    guard windowSystem.isScreenLocked else { return }
     TrayMenuModel.shared.trayText = "🔒 mur: waiting for unlock"
-    try await waitUntil { !isScreenLocked() }
-}
-
-func isScreenLocked() -> Bool {
-    let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-    return (session?["CGSSessionScreenIsLocked"] as? NSNumber)?.boolValue ?? false
+    try await waitUntil { !windowSystem.isScreenLocked }
 }
 
 /// Polls `isDone` until it answers true. `Task.sleep` only throws

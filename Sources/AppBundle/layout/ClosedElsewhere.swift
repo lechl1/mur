@@ -36,6 +36,8 @@ final class ClosedElsewhere {
     /// How long a change waits to be written, gathering the ones after it.
     private let saveDelay: Duration
     private var pendingSave: Task<Void, Never>?
+    /// The user's time away, which doesn't count against `span`.
+    var away: @MainActor () -> AwayTime = { awayTime }
 
     init(url: URL? = nil, at now: Date = .now, saveDelay: Duration = .milliseconds(500)) {
         self.url = url
@@ -128,7 +130,9 @@ final class ClosedElsewhere {
     }
 
     private func prune(_ now: Date) {
-        entries.removeAll { now.timeIntervalSince($0.at) > Self.span }
+        // Time away doesn't count (`AwayTime`).
+        let away = away()
+        entries.removeAll { away.presentTime(from: $0.at, to: now) > Self.span }
     }
 
     /// One write for every change in the next `saveDelay`.

@@ -7,6 +7,15 @@ enum GlobalObserver {
         // Third line of defence against lock screen window. See: closedWindowsCache
         // Second and third lines of defence are technically needed only to avoid potential flickering
         if event.bundleId == lockScreenAppBundleId { return }
+        switch event {
+            case .away(let reason):
+                Task { @MainActor in awayTime.note(reason, away: true) }
+                return
+            case .back(let reason):
+                Task { @MainActor in awayTime.note(reason, away: false) }
+                return
+            default: break
+        }
         if case .hidden = event {
             onHideApp(event.notificationName)
             return
@@ -52,6 +61,8 @@ enum GlobalObserver {
     @MainActor
     static func initObserver() {
         workspaceObservation = windowSystem.observeWorkspace(onWorkspaceEvent)
+        // Away already: no notification will say so.
+        if windowSystem.isScreenLocked { awayTime.note(.screenLocked, away: true) }
 
         NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { _ in
             // todo reduce number of refreshSession in the callback

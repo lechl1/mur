@@ -32,9 +32,9 @@ struct RelaunchedApps {
         terminatedAt[appId] = now
     }
 
-    func isRelaunch(_ appId: String, at now: Date = .now) -> Bool {
+    func isRelaunch(_ appId: String, at now: Date = .now, away: AwayTime = awayTime) -> Bool {
         guard let t = terminatedAt[appId] else { return false }
-        return now.timeIntervalSince(t) <= Self.relaunchWindow
+        return away.presentTime(from: t, to: now) <= Self.relaunchWindow
     }
 
     /// How long after its process starts an app's windows are the ones it
@@ -42,18 +42,18 @@ struct RelaunchedApps {
     /// mapping its first) rather than windows the user asks it for.
     static let freshLaunchSpan: TimeInterval = 60
 
-    /// Whether an app launched at `launch` is starting up at `now`. Pure,
-    /// so it can be tested.
-    static func isFreshLaunch(_ launch: Date?, at now: Date = .now) -> Bool {
+    /// Whether an app launched at `launch` is starting up at `now`, time
+    /// away not counted (`AwayTime`). Pure, so it can be tested.
+    static func isFreshLaunch(_ launch: Date?, at now: Date = .now, away: AwayTime = AwayTime()) -> Bool {
         guard let launch else { return false }
-        return launch <= now && now.timeIntervalSince(launch) <= freshLaunchSpan
+        return launch <= now && away.presentTime(from: launch, to: now) <= freshLaunchSpan
     }
 }
 
 /// Whether `macApp`'s process started a moment ago, while mur runs.
 @MainActor
 func isFreshLaunch(_ macApp: MacApp) -> Bool {
-    !isStartup && RelaunchedApps.isFreshLaunch(macApp.runningApp.launchDate)
+    !isStartup && RelaunchedApps.isFreshLaunch(macApp.runningApp.launchDate, away: awayTime)
 }
 
 @MainActor var relaunchedApps = RelaunchedApps()

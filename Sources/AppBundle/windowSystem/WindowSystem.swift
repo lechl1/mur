@@ -89,6 +89,8 @@ protocol WindowSystem: AnyObject, Sendable {
 
     /// "Displays have separate Spaces".
     var screensHaveSeparateSpaces: Bool { get }
+    /// The lock screen is up.
+    var isScreenLocked: Bool { get }
     var isLeftMouseButtonDown: Bool { get }
     /// In AppKit's coordinates: from the bottom-left of the main screen.
     var mouseLocation: CGPoint { get }
@@ -129,6 +131,10 @@ enum WorkspaceEvent: Sendable, Equatable {
     case terminated(pid: pid_t, bundleId: String?)
     /// The active Space changed (`activeSpaceDidChangeNotification`).
     case activeSpaceChanged
+    /// The user went away (the screen locked, the screensaver started, the
+    /// displays slept) or came back.
+    case away(AwayReason)
+    case back(AwayReason)
 
     /// NSWorkspace's name for it: what the refresh it starts is logged as.
     var notificationName: String {
@@ -139,13 +145,15 @@ enum WorkspaceEvent: Sendable, Equatable {
             case .unhidden: NSWorkspace.didUnhideApplicationNotification.rawValue
             case .terminated: NSWorkspace.didTerminateApplicationNotification.rawValue
             case .activeSpaceChanged: NSWorkspace.activeSpaceDidChangeNotification.rawValue
+            case .away(let reason): "away: \(reason)"
+            case .back(let reason): "back: \(reason)"
         }
     }
 
     var bundleId: String? {
         switch self {
             case .launched(_, let id), .activated(_, let id), .hidden(_, let id), .unhidden(_, let id), .terminated(_, let id): id
-            case .activeSpaceChanged: nil
+            case .activeSpaceChanged, .away, .back: nil
         }
     }
 }
