@@ -1,5 +1,6 @@
 // top left corner -> apple logo -> about this mac
 {
+  "Mur.isFixedSize" : true,
   "AXActivationPoint" : "<AXValue 0x978036730> {value = x:790.000000 y:217.000000 type = kAXValueCGPointType}",
   "AXCancelButton" : null,
   "AXCloseButton" : {

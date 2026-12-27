@@ -1,4 +1,5 @@
 {
+  "Mur.isFixedSize" : true,
   "AXActivationPoint" : "<AXValue 0x60000193bd50> {value = x:759.000000 y:606.000000 type = kAXValueCGPointType}",
   "AXCancelButton" : null,
   "AXCloseButton" : {

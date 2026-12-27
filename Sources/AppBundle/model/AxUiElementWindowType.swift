@@ -117,12 +117,31 @@ extension AxUiElementMock {
         id == .finder && get(Ax.identifierAttr) == "Progress"
     }
 
+    /// mur — a window made at one size: a standard window whose zoom button
+    /// is disabled and that has no fullscreen button to use (none, or
+    /// disabled). ProtonVPN's login window (340x628,
+    /// `axDumps/protonvpn_login.json5`, recorded live) took a row of a
+    /// column it couldn't fill; so did About This Mac, Calculator, settings
+    /// windows, Join Network, picture-in-picture players and Spotify's
+    /// miniplayer (their dumps). Read from the window itself every time it
+    /// registers, never remembered for its app: the old non-resizable
+    /// float measured one window and floated every later window of its
+    /// app, ordinary Ghostty windows included. A main window's zoom button
+    /// is enabled, and a window of a hidden app or a minimized one is no
+    /// standard window, so neither matches.
+    func isFixedSizeHeuristic() -> Bool {
+        get(Ax.subroleAttr) == kAXStandardWindowSubrole &&
+            get(Ax.zoomButtonAttr)?.get(Ax.enabledAttr) == false &&
+            get(Ax.fullscreenButtonAttr)?.get(Ax.enabledAttr) != true
+    }
+
     /// mur — why a window floats from the start, as if the user had floated
-    /// it: a prompt or a progress report, not a window to work in. `nil`
-    /// for every other window, which tiles.
+    /// it: a prompt, a progress report or a window made at one size, not a
+    /// window to work in. `nil` for every other window, which tiles.
     func floatsFromStartReason(_ id: KnownBundleId?) -> String? {
         if isAlertHeuristic() { return "an alert" }
         if isFinderProgressHeuristic(id) { return "Finder's progress window" }
+        if isFixedSizeHeuristic() { return "a window of one size" }
         return nil
     }
 

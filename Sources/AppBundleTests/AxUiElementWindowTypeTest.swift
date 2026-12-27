@@ -42,6 +42,11 @@ func checkAxDumpsRecursive(_ dir: URL) throws {
             rawJson["Mur.isFinderProgress"] as? Bool ?? false,
             additionalMsg: "\(file.path()):0:0: Mur.isFinderProgress doesn't match",
         )
+        assertEquals(
+            json.isFixedSizeHeuristic(),
+            rawJson["Mur.isFixedSize"] as? Bool ?? false,
+            additionalMsg: "\(file.path()):0:0: Mur.isFixedSize doesn't match",
+        )
     }
 }
 

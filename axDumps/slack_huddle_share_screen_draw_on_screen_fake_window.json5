@@ -1,5 +1,6 @@
 // Slack has a feature to draw on screen. It's implemented via fake window
 {
+  "Mur.isFixedSize" : true,
   "AXActivationPoint" : "<AXValue 0x600001acda10> {value = x:-1.000000 y:1297.000000 type = kAXValueCGPointType}",
   "AXCancelButton" : null,
   "AXCloseButton" : {

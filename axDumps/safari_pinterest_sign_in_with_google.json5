@@ -1,5 +1,6 @@
 // https://www.pinterest.com -> Sign in with Google
 {
+  "Mur.isFixedSize" : true,
   "AXActivationPoint" : "<AXValue 0x6000018badc0> {value = x:720.000000 y:323.000000 type = kAXValueCGPointType}",
   "AXCancelButton" : null,
   "AXCloseButton" : {

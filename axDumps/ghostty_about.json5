@@ -1,5 +1,6 @@
 // Menu bar -> Ghostty -> About Ghostty
 {
+  "Mur.isFixedSize" : true,
   "AXActivationPoint" : "<AXValue 0x600000aa7960> {value = x:970.000000 y:58.000000 type = kAXValueCGPointType}",
   "AXCancelButton" : null,
   "AXCloseButton" : {

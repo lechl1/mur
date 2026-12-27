@@ -360,11 +360,18 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   way: it used to take a row of a column, 88pt tall. Both are centred on
   their workspace's monitor when they open (`onscreenFrame`).
   So does a window whose minimum size fits nowhere in the grid (see
-  above). Otherwise mur never floats on
-  its own judgement: there is no float-by-default app list, no dialog float,
-  and no "non-resizable" auto-float — that one measured a window once,
+  above), and a **window made at one size** (`isFixedSizeHeuristic`: a
+  standard window whose zoom button is disabled, with no fullscreen
+  button to use): ProtonVPN's login window, 340x628, took a row of a
+  column it couldn't fill; About This Mac, Calculator, settings windows,
+  Join Network, picture-in-picture players and Spotify's miniplayer are
+  the same (`axDumps/`, `Mur.isFixedSize`). It is read from the window
+  itself at every registration, never remembered for its app: the
+  "non-resizable" auto-float this replaces measured a window once,
   floated it, and then floated every later window of its app, which left
-  ordinary Ghostty windows floating. Inherited tree code still binds some
+  ordinary Ghostty windows floating. Otherwise mur never floats on its
+  own judgement: there is no float-by-default app list and no dialog
+  float. Inherited tree code still binds some
   windows as floating (a window back from minimize/fullscreen, the
   closed-windows cache), so every full refresh runs
   `tileWindowsNotExplicitlyFloating`, which tiles any floating window not in

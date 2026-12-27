@@ -1,5 +1,6 @@
 // Floating popup with buttons like: pen tool, mute, video on/off, end call
 {
+  "Mur.isFixedSize" : true,
   "AXActivationPoint" : "<AXValue 0x600001a91e90> {value = x:-1.000000 y:1297.000000 type = kAXValueCGPointType}",
   "AXCancelButton" : null,
   "AXCloseButton" : {
