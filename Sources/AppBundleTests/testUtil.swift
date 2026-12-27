@@ -28,7 +28,6 @@ func setUpWorkspacesForTests() {
     explicitlyFloatingWindowIds = []
     ghostWindowIds = []
     placedAtItsSpotIds = []
-    pendingRestoreIds = []
     unlistedSince = [:]
     focusStack = FocusStack()
     moveSizeMemory = MoveSizeMemory()
@@ -39,9 +38,19 @@ func setUpWorkspacesForTests() {
         .appendingPathComponent("mur-test-arrangement-\(ProcessInfo.processInfo.processIdentifier).json")
     try? FileManager.default.removeItem(at: arrangementFile)
     arrangementStore = ArrangementStore(url: arrangementFile)
+    // Under the tests `murStateDirectory` is theirs; every test starts
+    // with nothing remembered.
+    for name in ["window-memory.json", "terminal-sessions.json"] {
+        try? FileManager.default.removeItem(at: murStateDirectory.appendingPathComponent(name))
+    }
+    windowMemory = WindowMemory()
+    terminalSessionStore = TerminalSessionStore()
+    lastKnownWindowTitles = [:]
+    newInstanceWindowIds = []
+    launchedWindowIds = []
     workspaceVisits = WorkspaceVisits()
     forgetLastSweep()
-    setRestoreModeOverForTests(false)
+    resetCoordinatedRestoreForTests()
     windowSizeLimits.forgetAll()
 
     for workspace in Workspace.all {

@@ -85,13 +85,8 @@ final class PreferredSizeStore {
     }
 
     static func defaultURL() -> URL {
-        // Tests resize and must neither read nor write the user's own.
-        if isUnitTest {
-            return FileManager.default.temporaryDirectory.appendingPathComponent("mur-preferred-sizes-tests.json")
-        }
-        return FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/mur", isDirectory: true)
-            .appendingPathComponent("preferred-sizes.json")
+        // Under the tests, theirs (`murStateDirectory`).
+        murStateDirectory.appendingPathComponent("preferred-sizes.json")
     }
 
     /// The user resized `layout`: these are its shape's sizes now.

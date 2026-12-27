@@ -5,7 +5,7 @@ import Common
 /// the last `TileSpan` mur placed a window in. Re-loaded from
 /// `~/.config/mur/window-memory.json` on first access; written on every
 /// `remember(...)` via the explicit `save()` call below.
-@MainActor let windowMemory = WindowMemory()
+@MainActor var windowMemory = WindowMemory()
 
 /// Hardcoded list of bundle IDs mur recognizes as terminal emulators.
 /// A freshly-opened window of one of these apps gets its own column
@@ -597,10 +597,14 @@ private func runCoordinatedRestore() async {
         // just-mounted window closes its column, which hands its width to
         // these survivors. Outside startup they get exactly these widths
         // back — a window joining must not reset its neighbours.
+        // Every window on screen before this batch counts, the ones an
+        // earlier batch of this run restored (`restoredThisRun`) too: they
+        // are rebuilt with it, but their columns are on screen, and a late
+        // window restored as a row of one took its own saved width for it.
         let groupIds = Set(group.map { $0.window.windowId })
         var existingWidthById: [WindowId: CGFloat] = [:]
         var existingLaneWidths: [Int: CGFloat] = [:]
-        for (id, span) in layout.placements where !groupIds.contains(id) {
+        for (id, span) in layout.placements where !batchIds.contains(id) {
             existingWidthById[id] = layout.laneWeight(lane: span.lane0)
             existingLaneWidths[span.lane0] = layout.laneWeight(lane: span.lane0)
         }
@@ -739,6 +743,29 @@ private struct RestoredSpot {
 @MainActor
 func setRestoreModeOverForTests(_ over: Bool) { restoreModeDeadline = over ? .distantPast : nil }
 @MainActor private var unclaimedRestoreEntries = 0
+
+/// For the tests: a mur that has restored nothing yet. What an earlier
+/// test queued is dropped, the save ladder too (it would save into the
+/// next test's stores), and no terminal session is relaunched.
+@MainActor
+func resetCoordinatedRestoreForTests() {
+    coordinatedRestoreTask?.cancel()
+    coordinatedRestoreTask = nil
+    persistWindowStateTask?.cancel()
+    persistWindowStateTask = nil
+    pendingRestoreIds = []
+    openedLaterIds = []
+    restoredThisRun = [:]
+    unclaimedRestoreEntries = 0
+    restoreModeDeadline = nil
+    didAttemptSessionRelaunch = true
+}
+
+/// For the tests: until the queued coordinated restore has run.
+@MainActor
+func coordinatedRestoreFinished() async {
+    await coordinatedRestoreTask?.value
+}
 
 /// True until the startup restore has run and every remembered window has
 /// been claimed (or `restoreSettle` ran out). Persisting in that window would

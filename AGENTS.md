@@ -177,7 +177,9 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   to a column the arrangement doesn't know. **A window restored into a
   column that already has a window keeps that column's width** (a row's
   height in portrait; `restoredLaneWidth`): the restored window's saved
-  width used to replace the one on screen. Only when that is less than
+  width used to replace the one on screen. "On screen" is every window
+  there before the batch, those an earlier batch of the same restore put
+  there too: they are rebuilt with it. Only when that is less than
   the window's minimum (`minimumSizes`, `minimum-window-width`) does the
   column grow, to exactly the minimum, the others giving the room
   (`laneExtents`).
@@ -348,8 +350,10 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   A window that registers while mur runs and goes straight back to a spot
   remembered for it (unparked, `ClosedElsewhere`, its app's ghost cell)
   skips the restore even in restore mode (`placedAtItsSpotIds`): the
-  restore placed it again from the saved file, and a filemanager reopened
-  in the minute after mur's reinstall moved twice.
+  restore placed it again, and a filemanager reopened in the minute after
+  mur's reinstall moved twice. The saved entry had been claimed by the
+  window that closed, so the restore fell back to the window memory's
+  cell by index, older than the screen.
 - **Only the user floats a window.** A window floats only if it was floated
   through mur — `layout floating` (also from `on-window-detected`) or
   `stacking-float` — and recorded in `explicitlyFloatingWindowIds`. Such a
@@ -1026,6 +1030,21 @@ frames on its own thread at its own pace (`App.frameLatency`,
 `setAxFrame` cancelling it too), which is what the frame barrier waits
 for. Without it, a test saw a window jump to its target, or not move at
 all while a real display link ran on wall-clock time.
+
+**Several apps, mur restarting, an app relaunching**
+(`AppRelaunchOnFakeTest`). `TestApp(pid:bundleId:)` makes an app of its
+own (one instance per pid for the whole run) and `TestWindow.new(app:title:)`
+a window of it, so logic that tells apps apart (an app's ghosts, its
+relaunch) runs on the fake. The scenarios save through the real sweep
+(`persistWindowStateNow`), register as mur does
+(`tryRegisterInStackingLayout`, `restoreWindowStateOnRegister`) and wait
+for the coordinated restore (`coordinatedRestoreFinished`;
+`resetCoordinatedRestoreForTests` between tests). Under the tests every
+state file is under a directory of their own (`murStateDirectory`): the
+window memory and terminal sessions pointed at `~/.config/mur`, so a test
+running the restore read and wrote the user's. A complete refresh is not
+started under the tests (`scheduleCancellableCompleteRefreshSession`): it
+asks every app running on the machine, which is not behind the seam yet.
 
 **Known gaps — still direct, to migrate:**
 - `MacApp`/`MacWindow`'s per-app AX threads (cached `AXUIElement`s,

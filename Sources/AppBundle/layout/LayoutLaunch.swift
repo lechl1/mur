@@ -127,8 +127,7 @@ private func runLaunchCommand(_ command: String, in directory: String) {
 // MARK: Files
 
 enum LayoutTemplateFiles {
-    static let directory: URL = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent(".config/mur/layouts", isDirectory: true)
+    static let directory: URL = murStateDirectory.appendingPathComponent("layouts", isDirectory: true)
 
     /// A bare name is a file in `directory`; anything with a slash or a
     /// `.toml` suffix is a path, relative to `cwd`.

@@ -47,9 +47,7 @@ final class ClosedElsewhere {
     }
 
     static func defaultURL() -> URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/mur", isDirectory: true)
-            .appendingPathComponent("closed-elsewhere.json")
+        murStateDirectory.appendingPathComponent("closed-elsewhere.json")
     }
 
     /// What recognises a window's app across a restart.

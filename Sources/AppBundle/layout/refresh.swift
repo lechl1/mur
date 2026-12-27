@@ -48,6 +48,11 @@ func scheduleCancellableCompleteRefreshSession(
     _ event: RefreshSessionEvent,
     optimisticallyPreLayoutWorkspaces: Bool = false,
 ) {
+    // A refresh asks every app running on the machine
+    // (`NSWorkspace.runningApplications`, not behind the seam yet): under
+    // the tests it would register the user's own windows. A test that runs
+    // a path ending in one (the coordinated restore) lays out itself.
+    if isUnitTest { return }
     if activeRefreshTask != nil {
         pendingRefresh = (event, optimisticallyPreLayoutWorkspaces)
         return

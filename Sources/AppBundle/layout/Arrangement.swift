@@ -386,7 +386,7 @@ final class ArrangementStore {
     private var liveIds: [String: [Arrangement.Path: WindowId]] = [:]
     /// Entries already handed to a window by the restore this run.
     private var claimed: Set<String> = []
-    private let url: URL
+    let url: URL
 
     init(url: URL = ArrangementStore.defaultURL()) {
         self.url = url
@@ -394,8 +394,7 @@ final class ArrangementStore {
     }
 
     static func defaultURL() -> URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/mur/arrangement.json")
+        murStateDirectory.appendingPathComponent("arrangement.json")
     }
 
     /// Entries a window may claim (away entries are their windows' own).

@@ -128,11 +128,7 @@ final class WindowMemory {
     }
 
     static func defaultStoreURL() -> URL {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        return home
-            .appendingPathComponent(".config", isDirectory: true)
-            .appendingPathComponent("mur", isDirectory: true)
-            .appendingPathComponent("window-memory.json")
+        murStateDirectory.appendingPathComponent("window-memory.json")
     }
 
     // MARK: lookup

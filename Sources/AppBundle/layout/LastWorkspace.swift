@@ -31,7 +31,7 @@ struct LastWorkspaces: Codable, Equatable {
 final class LastWorkspaceStore {
     private let url: URL
 
-    init(url: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/mur/workspaces.json")) {
+    init(url: URL = murStateDirectory.appendingPathComponent("workspaces.json")) {
         self.url = url
     }
 

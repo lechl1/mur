@@ -8,21 +8,29 @@ import AppKit
 /// user would.
 final class TestWindow: Window, CustomStringConvertible {
     @MainActor
-    private init(_ id: UInt32, _ parent: NonLeafTreeNodeObject, _ adaptiveWeight: CGFloat) {
-        super.init(id: id, TestApp.shared, lastFloatingSize: nil, parent: parent, adaptiveWeight: adaptiveWeight, index: INDEX_BIND_LAST)
+    private init(_ id: UInt32, _ app: TestApp, _ parent: NonLeafTreeNodeObject, _ adaptiveWeight: CGFloat) {
+        super.init(id: id, app, lastFloatingSize: nil, parent: parent, adaptiveWeight: adaptiveWeight, index: INDEX_BIND_LAST)
     }
 
+    /// A window of `app` (`TestApp.shared` by default) titled `title`.
     @discardableResult
     @MainActor
-    static func new(id: UInt32, parent: NonLeafTreeNodeObject, adaptiveWeight: CGFloat = 1, rect: Rect? = nil) -> TestWindow {
+    static func new(
+        id: UInt32,
+        parent: NonLeafTreeNodeObject,
+        adaptiveWeight: CGFloat = 1,
+        rect: Rect? = nil,
+        app: TestApp = .shared,
+        title: String? = nil,
+    ) -> TestWindow {
         FakeWindowSystem.shared.openWindow(FakeWindowSystem.FakeWindow(
             windowId: id,
-            pid: TestApp.shared.pid,
-            title: "TestWindow(\(id))",
+            pid: app.pid,
+            title: title ?? "TestWindow(\(id))",
             frame: rect.map { CGRect(x: $0.topLeftX, y: $0.topLeftY, width: $0.width, height: $0.height) },
         ))
-        let wi = TestWindow(id, parent, adaptiveWeight)
-        TestApp.shared._windows.append(wi)
+        let wi = TestWindow(id, app, parent, adaptiveWeight)
+        app._windows.append(wi)
         return wi
     }
 
@@ -33,8 +41,9 @@ final class TestWindow: Window, CustomStringConvertible {
 
     @MainActor
     override func nativeFocus() {
-        appForTests = TestApp.shared
-        TestApp.shared.focusedWindow = self
+        let app = app as! TestApp
+        appForTests = app
+        app.focusedWindow = self
     }
 
     override func closeAxWindow() {

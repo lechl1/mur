@@ -1,3 +1,4 @@
+import Common
 import Darwin
 import Foundation
 
@@ -9,9 +10,15 @@ import Foundation
 /// were readable by every other account on the Mac. Every write under it
 /// goes through `writePrivately`: the directory is 0700, the file 0600.
 
-/// The directory mur keeps its state in.
-let murStateDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
-    .appendingPathComponent(".config/mur", isDirectory: true)
+/// The directory mur keeps its state in. Under the tests a directory of
+/// their own: a test that runs the restore saves the window memory, and
+/// read the user's own one, and wrote it, while that pointed at
+/// `~/.config/mur`.
+let murStateDirectory: URL = isUnitTest
+    ? FileManager.default.temporaryDirectory
+        .appendingPathComponent("mur-tests-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
+    : FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent(".config/mur", isDirectory: true)
 
 /// Write `data` to `url` atomically, readable by the owner only.
 ///

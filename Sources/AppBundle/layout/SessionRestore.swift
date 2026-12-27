@@ -54,7 +54,7 @@ struct TerminalSession: Codable, Equatable {
     var span: TileSpan { TileSpan(lane0: lane0, lane1: lane1, slot0: slot0, slot1: slot1) }
 }
 
-@MainActor let terminalSessionStore = TerminalSessionStore()
+@MainActor var terminalSessionStore = TerminalSessionStore()
 
 /// Saved sessions, grouped by cwd. A LIST per cwd, not one entry: several
 /// terminals in one repo is normal, and a single slot per cwd made every
@@ -70,10 +70,7 @@ final class TerminalSessionStore {
     }
 
     static func defaultURL() -> URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config", isDirectory: true)
-            .appendingPathComponent("mur", isDirectory: true)
-            .appendingPathComponent("terminal-sessions.json")
+        murStateDirectory.appendingPathComponent("terminal-sessions.json")
     }
 
     /// Every session saved for `cwd`, in screen order (workspace, column, row).
