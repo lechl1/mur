@@ -50,10 +50,53 @@ struct RelaunchedApps {
     }
 }
 
-/// Whether `macApp`'s process started a moment ago, while mur runs.
+/// mur — A BACKGROUND LAUNCH'S FIRST WINDOWS GO BACK, HOWEVER LATE.
+///
+/// A process no app asked for, with launchd as its parent
+/// (`wasStartedInBackground`: depot, `open`, a script) is no window the
+/// user is opening: its first windows are its app's windows coming back,
+/// even 24 minutes later (filemanager under the screensaver). As many as
+/// the app had ghosts when the first one came; any after are the user's
+/// (⌘N), and so are those of a process started before mur, which mur
+/// didn't see open its first. `open -a X` typed in a terminal looks the
+/// same, and its windows go back too.
 @MainActor
-func isFreshLaunch(_ macApp: MacApp) -> Bool {
-    !isStartup && RelaunchedApps.isFreshLaunch(macApp.runningApp.launchDate, away: awayTime)
+struct BackgroundLaunchWindows {
+    private var allowance: [pid_t: (allowed: Int, opened: Int)] = [:]
+
+    /// Whether the next window of `pid` is one of its launch windows, and
+    /// counts it. `ghosts` is asked at its first window only.
+    mutating func take(pid: pid_t, ghosts: () -> Int) -> Bool {
+        var entry = allowance[pid] ?? (ghosts(), 0)
+        defer { allowance[pid] = entry }
+        guard entry.opened < entry.allowed else { return false }
+        entry.opened += 1
+        return true
+    }
+
+    mutating func forget(pid: pid_t) { allowance.removeValue(forKey: pid) }
+}
+
+@MainActor var backgroundLaunchWindows = BackgroundLaunchWindows()
+
+/// When this mur started: a process launched earlier opened its first
+/// windows unseen.
+@MainActor var murStartedAt = Date.now
+
+/// Whether a window of `macApp` registering now is one it opens on launch:
+/// a moment after its process started (`isFreshLaunch`), or among the first
+/// windows of a background launch. Counts the window: ask once per window.
+@MainActor
+func isLaunchWindow(_ macApp: MacApp) -> Bool {
+    if isStartup { return false }
+    let launch = macApp.runningApp.launchDate
+    // A background launch counts its windows, however soon they come.
+    if let appId = macApp.rawAppBundleId, let launch, launch >= murStartedAt, macApp.wasStartedInBackground == true {
+        return backgroundLaunchWindows.take(pid: macApp.pid) {
+            arrangementStore.ghostCount(appId: appId, isPlaced: isPlacedAnywhere)
+        }
+    }
+    return RelaunchedApps.isFreshLaunch(launch, away: awayTime)
 }
 
 @MainActor var relaunchedApps = RelaunchedApps()
@@ -61,12 +104,12 @@ func isFreshLaunch(_ macApp: MacApp) -> Bool {
 /// The workspace a window of a just-relaunched app goes back to; nil when
 /// the app didn't just quit or nothing names a workspace for this window.
 @MainActor
-func workspaceOfRelaunchedApp(_ macApp: MacApp, windowId: UInt32) async -> Workspace? {
+func workspaceOfRelaunchedApp(_ macApp: MacApp, windowId: UInt32, launchWindow: Bool) async -> Workspace? {
     guard let appId = macApp.rawAppBundleId else { return nil }
     // A fresh launch from a windowed process (`just dev` in a terminal)
     // follows its parent instead.
     guard relaunchedApps.isRelaunch(appId)
-        || isFreshLaunch(macApp) && workspaceOfParentProcess(of: macApp.pid) == nil
+        || launchWindow && workspaceOfParentProcess(of: macApp.pid) == nil
     else { return nil }
     let raw = (try? await macApp.getAxTitle(windowId)) ?? ""
     let name = arrangementStore.ghostWorkspace(

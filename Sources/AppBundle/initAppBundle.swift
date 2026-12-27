@@ -30,6 +30,7 @@ import Foundation
 
         try await checkAccessibilityPermissions()
         try await waitForScreenUnlock()
+        murStartedAt = .now
         startUnixSocketServer()
         GlobalObserver.initObserver()
         Workspace.garbageCollectUnusedWorkspaces() // init workspaces

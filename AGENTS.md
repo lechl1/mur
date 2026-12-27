@@ -794,6 +794,16 @@ quitting with ten windows, not ten on the main thread) and at once when
 mur quits (`flush`, beside `PreferredSizes`'), so a mur restarted in
 between still knows them; records older than the span are dropped on load.
 
+**A background launch has no time limit** (`BackgroundLaunchWindows`,
+`isLaunchWindow`). A process no app asked for, with launchd as its parent
+(`wasStartedInBackground`: depot, `open`, a script), isn't the user
+opening a window: its first windows go back to its app's ghosts however
+late they come, as many as the app had ghosts when the first one
+registered. Later ones (⌘N) are the user's, and so are those of a
+process started before this mur (`murStartedAt`). `open -a X` typed in a
+terminal looks the same, and its windows go back too. The spans below
+are left for launches the user made (Dock, Spotlight, Finder).
+
 **Time away doesn't count** (`AwayTime.swift`). Those spans (a close
 elsewhere's 10 minutes, a relaunch's 10 minutes, a fresh launch's 60s)
 exist to tell a window coming back from one the user just opened, and

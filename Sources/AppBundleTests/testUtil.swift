@@ -29,6 +29,7 @@ func setUpWorkspacesForTests() {
     ghostWindowIds = []
     placedAtItsSpotIds = []
     awayTime = AwayTime()
+    backgroundLaunchWindows = BackgroundLaunchWindows()
     unlistedSince = [:]
     focusStack = FocusStack()
     moveSizeMemory = MoveSizeMemory()

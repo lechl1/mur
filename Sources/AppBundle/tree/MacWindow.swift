@@ -41,11 +41,12 @@ final class MacWindow: Window {
         var why: String
         // mur — one more window than its app ever had is a new one: it stays
         // where it opens (`AppInstanceCounts`).
-        let isNewInstance = opensNewInstance(appId: macApp.rawAppBundleId, freshLaunch: isFreshLaunch(macApp))
+        let launchWindow = isLaunchWindow(macApp)
+        let isNewInstance = opensNewInstance(appId: macApp.rawAppBundleId, freshLaunch: launchWindow)
         if isStartup {
             workspace = (rect?.center.monitorApproximation ?? mainMonitor).activeWorkspace
             why = "startup"
-        } else if !isNewInstance, let back = await workspaceOfRelaunchedApp(macApp, windowId: windowId) {
+        } else if !isNewInstance, let back = await workspaceOfRelaunchedApp(macApp, windowId: windowId, launchWindow: launchWindow) {
             // mur — an app that just quit and reopened (a depot update):
             // back on the workspace it was on.
             workspace = back

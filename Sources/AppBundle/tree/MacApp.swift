@@ -448,6 +448,7 @@ final class MacApp: AbstractApp {
         _ = await Task { @MainActor [pid, rawAppBundleId] in
             _ = MacApp.allAppsMap.removeValue(forKey: pid)
             forgetLaunchOrigin(pid: pid)
+            backgroundLaunchWindows.forget(pid: pid)
             // An app that missed the refresh deadline and quit before it
             // answered again left its entry for good.
             unresponsiveApps.removeValue(forKey: pid)

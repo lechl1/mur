@@ -48,3 +48,28 @@ import Testing
         #expect(away.presentTime(from: t0, to: t0 + 200) == 200)
     }
 }
+
+@MainActor @Suite struct BackgroundLaunchWindowsTest {
+    /// depot reopens filemanager, which had one window: that one goes back
+    /// whenever it comes; a ⌘N after it is the user's.
+    @Test func asManyAsTheAppHadGhosts() {
+        var windows = BackgroundLaunchWindows()
+        let first = windows.take(pid: 50, ghosts: { 1 })
+        // Fixed at its first window: more ghosts later change nothing.
+        let second = windows.take(pid: 50, ghosts: { 5 })
+        #expect(first)
+        #expect(!second)
+        // Another process of it starts over.
+        let taken = (0 ..< 3).map { _ in windows.take(pid: 51, ghosts: { 2 }) }
+        #expect(taken == [true, true, false])
+    }
+
+    @Test func noGhostsNothingGoesBack() {
+        var windows = BackgroundLaunchWindows()
+        let none = windows.take(pid: 50, ghosts: { 0 })
+        windows.forget(pid: 50) // it quit; the pid can come back as another
+        let again = windows.take(pid: 50, ghosts: { 1 })
+        #expect(!none)
+        #expect(again)
+    }
+}
