@@ -2,16 +2,19 @@ import AppKit
 import Common
 
 enum GlobalObserver {
-    private static func onNotif(_ notification: Notification) {
+    /// What NSWorkspace says happened to an app (`windowSystem.observeWorkspace`).
+    @Sendable private static func onWorkspaceEvent(_ event: WorkspaceEvent) {
         // Third line of defence against lock screen window. See: closedWindowsCache
         // Second and third lines of defence are technically needed only to avoid potential flickering
-        if (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier == lockScreenAppBundleId {
+        if event.bundleId == lockScreenAppBundleId { return }
+        if case .hidden = event {
+            onHideApp(event.notificationName)
             return
         }
-        let notifName = notification.name.rawValue
+        let notifName = event.notificationName
         Task { @MainActor in
             if !TrayMenuModel.shared.isEnabled { return }
-            if notifName == NSWorkspace.didActivateApplicationNotification.rawValue {
+            if case .activated = event {
                 scheduleCancellableCompleteRefreshSession(.globalObserver(notifName), optimisticallyPreLayoutWorkspaces: true)
             } else {
                 scheduleCancellableCompleteRefreshSession(.globalObserver(notifName))
@@ -19,48 +22,36 @@ enum GlobalObserver {
         }
     }
 
-    private static func onHideApp(_ notification: Notification) {
-        let notifName = notification.name.rawValue
+    private static func onHideApp(_ notifName: String) {
         fireAndForget { @MainActor in
             guard let token: RunSessionGuard = .isServerEnabled else { return }
             try await runLightSession(.globalObserver(notifName), token) {
                 if config.automaticallyUnhideMacosHiddenApps {
                     if let w = prevFocus?.windowOrNil,
-                       w.macAppUnsafe.nsApp.isHidden,
+                       w.macAppUnsafe.runningApp.isHidden,
                        // "Hide others" (cmd-alt-h) -> don't force focus
                        // "Hide app" (cmd-h) -> force focus
-                       MacApp.allAppsMap.values.count(where: { $0.nsApp.isHidden }) == 1
+                       MacApp.allAppsMap.values.count(where: { $0.runningApp.isHidden }) == 1
                     {
                         // Force focus
                         _ = w.focusWindow()
                         w.nativeFocus()
                     }
                     for app in MacApp.allAppsMap.values {
-                        app.nsApp.unhide()
+                        app.runningApp.unhide()
                     }
                 }
             }
         }
     }
 
-    /// mur — the opaque observers handed back by the block-based
-    /// `addObserver`. They must be kept: NotificationCenter is the only
-    /// other holder, and a dropped token is a registration that can never
-    /// be removed. mur's observers live as long as the process, so this is
-    /// simply where they live.
-    @MainActor private static var observerTokens: [any NSObjectProtocol] = []
+    /// mur — the observation must be kept: a dropped one stops. mur's lives
+    /// as long as the process, so this is simply where it lives.
+    @MainActor private static var workspaceObservation: (any WorkspaceObservation)?
 
     @MainActor
     static func initObserver() {
-        let nc = NSWorkspace.shared.notificationCenter
-        observerTokens += [
-            nc.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main, using: onNotif),
-            nc.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main, using: onNotif),
-            nc.addObserver(forName: NSWorkspace.didHideApplicationNotification, object: nil, queue: .main, using: onHideApp),
-            nc.addObserver(forName: NSWorkspace.didUnhideApplicationNotification, object: nil, queue: .main, using: onNotif),
-            nc.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main, using: onNotif),
-            nc.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main, using: onNotif),
-        ]
+        workspaceObservation = windowSystem.observeWorkspace(onWorkspaceEvent)
 
         NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { _ in
             // todo reduce number of refreshSession in the callback

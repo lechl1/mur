@@ -54,11 +54,11 @@ private func _normalizeLayoutReason(workspace: Workspace, windows: [Window]) asy
         // mur — an app that just missed the refresh deadline would make each
         // of these reads wait for it too, one window after another. Its
         // windows keep their state until it answers again.
-        if let pid = (window as? MacWindow)?.macApp.nsApp.processIdentifier, isUnresponsiveApp(pid) { continue }
+        if let pid = (window as? MacWindow)?.macApp.runningApp.pid, isUnresponsiveApp(pid) { continue }
         let isMacosFullscreen = try await window.isMacosFullscreen
         let isMacosMinimized = try await (!isMacosFullscreen).andAsync { @MainActor @Sendable in try await window.isMacosMinimized }
         let isMacosWindowOfHiddenApp = !isMacosFullscreen && !isMacosMinimized &&
-            !config.automaticallyUnhideMacosHiddenApps && window.macAppUnsafe.nsApp.isHidden
+            !config.automaticallyUnhideMacosHiddenApps && window.macAppUnsafe.runningApp.isHidden
         if !isMacosMinimized { forgetMinimizeState(of: window.windowId) }
         switch window.layoutReason {
             case .standard:

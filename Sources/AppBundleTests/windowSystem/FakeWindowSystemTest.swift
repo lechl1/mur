@@ -33,6 +33,10 @@ struct FakeWindowSystemTest {
     @Test func aHungAppKeepsItsWindowsButDoesNotAnswer() async throws {
         try await WindowSystemScenarios.aHungAppKeepsItsWindowsButDoesNotAnswer(FakeScenarioHost())
     }
+
+    @Test func anAppIsDescribedAndItsQuitIsSeen() async throws {
+        try await WindowSystemScenarios.anAppIsDescribedAndItsQuitIsSeen(FakeScenarioHost())
+    }
 }
 
 /// The quirks only the fake can stage (no throwaway window of ours behaves
@@ -88,6 +92,55 @@ struct FakeWindowSystemQuirkTest {
         fake.settle()
         #expect(onWindows.take() == [])
         #expect(onApp.take() == [AxEvent(notification: .destroyed, windowId: nil)])
+    }
+
+    /// NSWorkspace's notifications come a moment after the fact, each once;
+    /// an app that was running before mur posts none.
+    @Test func appsComeAndGoAsNSWorkspaceSays() {
+        let log = WorkspaceEventLog()
+        let observation = fake.observeWorkspace { log.append($0) }
+        defer { observation.stop() }
+        fake.launchApp(pid: 50, bundleId: "lab.home.filemanager")
+        #expect(fake.runningApps.map(\.pid) == [pid, 50])
+        #expect(log.take() == [])
+        fake.settle()
+        #expect(log.take() == [.launched(pid: 50, bundleId: "lab.home.filemanager")])
+
+        fake.activateApp(50)
+        fake.activateApp(50)
+        #expect(fake.frontmostApp?.pid == 50)
+        fake.hideApp(50)
+        fake.hideApp(50, false)
+        fake.settle()
+        #expect(log.take() == [
+            .activated(pid: 50, bundleId: "lab.home.filemanager"),
+            .hidden(pid: 50, bundleId: "lab.home.filemanager"),
+            .unhidden(pid: 50, bundleId: "lab.home.filemanager"),
+        ])
+    }
+
+    /// Quitting (`terminate`, as ⌘Q): its windows close with it and their
+    /// elements are destroyed, its process is gone, it is no longer
+    /// frontmost; `NSRunningApplication` still answers, terminated.
+    @Test func aQuittingAppTakesItsWindows() throws {
+        fake.launchApp(pid: 50, bundleId: "lab.home.filemanager")
+        fake.openWindow(FakeWindowSystem.FakeWindow(windowId: 3, pid: 50, title: "filemanager", frame: CGRect(x: 0, y: 0, width: 500, height: 400)))
+        open(4, CGRect(x: 500, y: 0, width: 500, height: 400))
+        fake.activateApp(50)
+        fake.settle()
+        let onApp = AxEventLog()
+        let observation = fake.observeAx(pid: 50, on: [.app]) { onApp.append($0) }
+        defer { observation?.stop() }
+
+        #expect(try #require(fake.runningApp(pid: 50)).terminate())
+        fake.settle()
+        #expect(onApp.take() == [AxEvent(notification: .destroyed, windowId: nil)])
+        #expect(fake.runningApp(pid: 50)?.isTerminated == true)
+        #expect(fake.runningApps.map(\.pid) == [pid])
+        #expect(!fake.isProcessRunning(50))
+        #expect(fake.frontmostApp == nil)
+        #expect(fake.windowServerWindows(.all)?.map(\.windowId) == [4])
+        #expect(throws: AxError.self) { try fake.axWindowIds(pid: 50) }
     }
 
     /// Minimized, or its app hidden: still in Accessibility's list, off screen.

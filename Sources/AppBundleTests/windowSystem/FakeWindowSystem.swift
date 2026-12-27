@@ -66,10 +66,28 @@ import os
 ///   A slow app (Brave, IntelliJ) took longer than a display frame, and its
 ///   windows trailed the active app's (AGENTS.md, "The windows of an
 ///   animation move together"; `FrameBarrier`).
+/// - **Apps come and go as NSWorkspace says** (`launchApp`, `quitApp`,
+///   `activateApp`, `hideApp`): each posts its `WorkspaceEvent` a moment
+///   later (`settle()`), as NSWorkspace's notifications arrive on the main
+///   queue after the fact. A quitting app's windows close with it (each
+///   element destroyed); it stays known as terminated (`isTerminated`),
+///   out of `runningApps`, and its process is gone (`isProcessRunning`).
+///   An app added with `addApp` was running before mur: no event. Only an
+///   app LaunchServices started has a `launchDate` (`launchApp`).
+///   `RealWindowSystemTest` verifies with `MurTestWindows` how an app is
+///   described and that its process and windows go when it quits; not the
+///   events, which NSWorkspace sends only to an app (the test process is
+///   none). They are modelled on AppKit's documentation and the daemon,
+///   whose refresh each starts (`GlobalObserver`).
 final class FakeWindowSystem: WindowSystem, @unchecked Sendable {
     static let shared = FakeWindowSystem()
 
     struct App {
+        var bundleId: String?
+        var name: String?
+        /// When it started; mur compares it with the wall clock.
+        var launchDate: Date? = nil
+        var activationPolicy: NSApplication.ActivationPolicy = .regular
         var parentPid: pid_t?
         var arguments: [String]?
         /// LaunchServices' answer: `nil` when it can't be asked.
@@ -131,6 +149,11 @@ final class FakeWindowSystem: WindowSystem, @unchecked Sendable {
 
     fileprivate struct State {
         var apps: [pid_t: App] = [:]
+        /// Launch order, as `runningApplications` lists them.
+        var appOrder: [pid_t] = []
+        var frontmostPid: pid_t?
+        var workspaceObservers: [UUID: @Sendable (WorkspaceEvent) -> Void] = [:]
+        var workspacePending: [WorkspaceEvent] = []
         var windows: [UInt32: FakeWindow] = [:]
         var windowOrder: [UInt32] = []
         var observers: [UUID: Observer] = [:]
@@ -141,7 +164,6 @@ final class FakeWindowSystem: WindowSystem, @unchecked Sendable {
         var appThreadJobs: [AppThreadJob] = []
         var tickers: [ObjectIdentifier: FakeFrameTicker] = [:]
         let isTrusted = true
-        let frontmostAppBundleId: String? = nil
         let screensHaveSeparateSpaces = true
         let isLeftMouseButtonDown = false
         let mouseLocation: CGPoint = .zero
@@ -158,8 +180,64 @@ final class FakeWindowSystem: WindowSystem, @unchecked Sendable {
 
     // MARK: The world: what apps, users and macOS do
 
-    func addApp(pid: pid_t, parentPid: pid_t? = 1, hasParentApp: Bool? = true) {
-        state.withLockUnchecked { $0.apps[pid] = App(parentPid: parentPid, hasParentApp: hasParentApp) }
+    /// An app that was running before mur: no `launched` event.
+    func addApp(
+        pid: pid_t,
+        parentPid: pid_t? = 1,
+        hasParentApp: Bool? = true,
+        bundleId: String? = nil,
+        activationPolicy: NSApplication.ActivationPolicy = .regular,
+        launchDate: Date? = nil,
+    ) {
+        state.withLockUnchecked { state in
+            if state.apps[pid] == nil { state.appOrder.append(pid) }
+            state.apps[pid] = App(
+                bundleId: bundleId, name: bundleId, launchDate: launchDate,
+                activationPolicy: activationPolicy, parentPid: parentPid, hasParentApp: hasParentApp,
+            )
+        }
+    }
+
+    /// An app starts now (`open`, the Dock, a terminal): `launched` follows.
+    /// Started through LaunchServices it has a `launchDate`; started as a
+    /// plain process (`Process`, `posix_spawn`, as the real suite starts
+    /// `MurTestWindows`) it has none: pass `nil` (measured).
+    func launchApp(
+        pid: pid_t,
+        bundleId: String?,
+        parentPid: pid_t? = 1,
+        hasParentApp: Bool? = true,
+        activationPolicy: NSApplication.ActivationPolicy = .regular,
+        launchDate: Date? = .now,
+    ) {
+        addApp(pid: pid, parentPid: parentPid, hasParentApp: hasParentApp, bundleId: bundleId, activationPolicy: activationPolicy, launchDate: launchDate)
+        state.withLockUnchecked { $0.workspacePending.append(.launched(pid: pid, bundleId: bundleId)) }
+    }
+
+    /// The app quits (⌘Q, a crash, depot replacing it): its windows close
+    /// with it, then `terminated`.
+    func quitApp(_ pid: pid_t) {
+        state.withLockUnchecked { state in
+            guard var app = state.apps[pid], app.isRunning else { return }
+            for id in state.windowOrder where state.windows[id]?.pid == pid {
+                state.windows.removeValue(forKey: id)
+                state.emitDestroyed(pid: pid)
+            }
+            state.windowOrder.removeAll { state.windows[$0] == nil }
+            app.isRunning = false
+            state.apps[pid] = app
+            if state.frontmostPid == pid { state.frontmostPid = nil }
+            state.workspacePending.append(.terminated(pid: pid, bundleId: app.bundleId))
+        }
+    }
+
+    /// The app comes to the front: `activated`.
+    func activateApp(_ pid: pid_t) {
+        state.withLockUnchecked { state in
+            guard let app = state.apps[pid], app.isRunning, state.frontmostPid != pid else { return }
+            state.frontmostPid = pid
+            state.workspacePending.append(.activated(pid: pid, bundleId: app.bundleId))
+        }
     }
 
     func updateApp(_ pid: pid_t, _ change: (inout App) -> Void) {
@@ -206,7 +284,15 @@ final class FakeWindowSystem: WindowSystem, @unchecked Sendable {
         }
     }
 
-    func hideApp(_ pid: pid_t, _ value: Bool = true) { updateApp(pid) { $0.isHidden = value } }
+    /// ⌘H, or shown again: `hidden` / `unhidden`.
+    func hideApp(_ pid: pid_t, _ value: Bool = true) {
+        state.withLockUnchecked { state in
+            guard var app = state.apps[pid], app.isHidden != value else { return }
+            app.isHidden = value
+            state.apps[pid] = app
+            state.workspacePending.append(value ? .hidden(pid: pid, bundleId: app.bundleId) : .unhidden(pid: pid, bundleId: app.bundleId))
+        }
+    }
 
     /// Brave hides its hover bubble: the element goes, the window id stays.
     func destroyAxElement(_ windowId: UInt32) {
@@ -288,12 +374,17 @@ final class FakeWindowSystem: WindowSystem, @unchecked Sendable {
     /// What the real system does a moment later: the window server catches
     /// up with new windows and the queued notifications are delivered.
     func settle() {
-        let pending = state.withLockUnchecked { state in
+        let (pending, workspace) = state.withLockUnchecked { state in
             for id in state.windowOrder { state.windows[id]?.isListedByWindowServer = true }
-            defer { state.pending = [] }
-            return state.pending
+            defer {
+                state.pending = []
+                state.workspacePending = []
+            }
+            let workspace = state.workspacePending.flatMap { event in state.workspaceObservers.values.map { ($0, event) } }
+            return (state.pending, workspace)
         }
         for (handler, event) in pending { handler(event) }
+        for (handler, event) in workspace { handler(event) }
     }
 
     // MARK: WindowSystem: Accessibility
@@ -392,7 +483,29 @@ final class FakeWindowSystem: WindowSystem, @unchecked Sendable {
     func processArguments(_ pid: pid_t) -> [String]? { state.withLockUnchecked { $0.apps[pid]?.arguments } }
     func isProcessRunning(_ pid: pid_t) -> Bool { state.withLockUnchecked { $0.apps[pid]?.isRunning == true } }
     func launchHasParentApp(pid: pid_t) -> Bool? { state.withLockUnchecked { $0.apps[pid]?.hasParentApp } }
-    var frontmostAppBundleId: String? { state.withLockUnchecked { $0.frontmostAppBundleId } }
+
+    // MARK: WindowSystem: running applications
+
+    var runningApps: [any RunningApp] {
+        state.withLockUnchecked { state in state.appOrder.filter { state.apps[$0]?.isRunning == true } }
+            .map { FakeRunningApp(self, pid: $0) }
+    }
+
+    func runningApp(pid: pid_t) -> (any RunningApp)? {
+        state.withLockUnchecked { $0.apps[pid] != nil } ? FakeRunningApp(self, pid: pid) : nil
+    }
+
+    var frontmostApp: (any RunningApp)? {
+        state.withLockUnchecked { $0.frontmostPid }.map { FakeRunningApp(self, pid: $0) }
+    }
+
+    func observeWorkspace(_ handler: @escaping @Sendable (WorkspaceEvent) -> Void) -> any WorkspaceObservation {
+        let id = UUID()
+        state.withLockUnchecked { $0.workspaceObservers[id] = handler }
+        return FakeWorkspaceObservation { [weak self] in self?.state.withLockUnchecked { _ = $0.workspaceObservers.removeValue(forKey: id) } }
+    }
+
+    fileprivate func app(_ pid: pid_t) -> App? { state.withLockUnchecked { $0.apps[pid] } }
 
     // MARK: WindowSystem: time and display frames
 
@@ -423,6 +536,41 @@ final class FakeFrameTicker: FrameTicker {
         self.onStop = onStop
     }
     func stop() { onStop(self) }
+}
+
+/// An app of the fake, read live from its table, as `NSRunningApplication` is.
+private final class FakeRunningApp: RunningApp, @unchecked Sendable {
+    private let fake: FakeWindowSystem
+    let pid: pid_t
+    init(_ fake: FakeWindowSystem, pid: pid_t) {
+        self.fake = fake
+        self.pid = pid
+    }
+
+    private var app: FakeWindowSystem.App? { fake.app(pid) }
+    var bundleId: String? { app?.bundleId }
+    var localizedName: String? { app?.name }
+    var bundleURL: URL? { nil }
+    var executableURL: URL? { nil }
+    var launchDate: Date? { app?.launchDate }
+    var activationPolicy: NSApplication.ActivationPolicy { app?.activationPolicy ?? .prohibited }
+    var isHidden: Bool { app?.isHidden == true }
+    var isTerminated: Bool { app?.isRunning != true }
+    func activate() -> Bool {
+        fake.activateApp(pid)
+        return !isTerminated
+    }
+    func unhide() { fake.hideApp(pid, false) }
+    func terminate() -> Bool {
+        fake.quitApp(pid)
+        return true
+    }
+}
+
+private final class FakeWorkspaceObservation: WorkspaceObservation, @unchecked Sendable {
+    private let onStop: () -> Void
+    init(_ onStop: @escaping () -> Void) { self.onStop = onStop }
+    func stop() { onStop() }
 }
 
 private final class FakeObservation: AxObservation, @unchecked Sendable {

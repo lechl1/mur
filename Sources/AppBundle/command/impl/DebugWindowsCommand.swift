@@ -73,7 +73,7 @@ struct DebugWindowsCommand: Command {
 @MainActor
 private func dumpWindowDebugInfo(_ window: Window) async throws -> String {
     let window = window as! MacWindow
-    let appInfoDic = window.macApp.nsApp.bundleURL.flatMap { Bundle.init(url: $0) }?.infoDictionary ?? [:]
+    let appInfoDic = window.macApp.runningApp.bundleURL.flatMap { Bundle.init(url: $0) }?.infoDictionary ?? [:]
 
     var result: [String: Json] = try await window.dumpAxInfo()
 
@@ -88,9 +88,9 @@ private func dumpWindowDebugInfo(_ window: Window) async throws -> String {
     result["Aero.App.pid"] = .int(Int(window.app.pid))
     result["Aero.App.versionShort"] = .stringOrNull(appInfoDic["CFBundleShortVersionString"] as? String)
     result["Aero.App.version"] = .stringOrNull(appInfoDic["CFBundleVersion"] as? String)
-    result["Aero.App.nsApp.activationPolicy"] = .string(window.macApp.nsApp.activationPolicy.prettyDescription)
-    result["Aero.App.nsApp.execPath"] = .stringOrNull(window.macApp.nsApp.executableURL?.description)
-    result["Aero.App.nsApp.appBundlePath"] = .stringOrNull(window.macApp.nsApp.bundleURL?.description)
+    result["Aero.App.nsApp.activationPolicy"] = .string(window.macApp.runningApp.activationPolicy.prettyDescription)
+    result["Aero.App.nsApp.execPath"] = .stringOrNull(window.macApp.runningApp.executableURL?.description)
+    result["Aero.App.nsApp.appBundlePath"] = .stringOrNull(window.macApp.runningApp.bundleURL?.description)
     result["Aero.AXApp"] = .dict(try await window.macApp.dumpAppAxInfo())
 
     let isDialog = try await window.isDialogHeuristic(windowLevel)

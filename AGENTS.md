@@ -1046,6 +1046,19 @@ running the restore read and wrote the user's. A complete refresh is not
 started under the tests (`scheduleCancellableCompleteRefreshSession`): it
 asks every app running on the machine, which is not behind the seam yet.
 
+**Running applications are on the seam** (`RunningApp`, `runningApps`,
+`runningApp(pid:)`, `frontmostApp`, `observeWorkspace`). `MacApp` holds a
+`RunningApp`, never an `NSRunningApplication`; the refresh lists apps,
+`getNativeFocusedWindow` finds the frontmost one and `GlobalObserver` hears
+NSWorkspace's notifications (`WorkspaceEvent`) through it. The fake keeps
+an app table: `addApp` (running before mur), `launchApp`, `quitApp` (its
+windows close with it), `activateApp`, `hideApp`, each event delivered on
+`settle()`. The real suite checks how an app is described and that it goes
+when it quits (`anAppIsDescribedAndItsQuitIsSeen`); an app started as a
+plain process has no `launchDate`, which the fake had wrong until it did.
+NSWorkspace sends its app notifications only to an app, and the test
+process is none, so their delivery isn't checked on the real machine.
+
 **Known gaps — still direct, to migrate:**
 - `MacApp`/`MacWindow`'s per-app AX threads (cached `AXUIElement`s,
   subscriptions, `AxSubscription`, the window-type heuristics on
@@ -1053,10 +1066,8 @@ asks every app running on the machine, which is not behind the seam yet.
   `TestWindow` replace them in the tests, and `TestWindow`'s frame, title,
   minimized and fullscreen state live in the fake, so a layout's writes
   meet the app's minimum size and steps.
-- App registration and focus: `NSWorkspace.runningApplications`,
-  `NSRunningApplication` (`MacApp.getOrRegister`, `getNativeFocusedWindow`,
-  activation in `nativeFocus`), `GlobalObserver`'s `NSWorkspace`
-  notifications and global event monitors.
+- `GlobalObserver`'s global event monitors (`NSEvent`: mouse up, mouse
+  moved).
 - Screens: `NSScreen` behind `Monitor` (which has its own test monitor).
 - Input posting (`MoveMouseCommand`'s `CGEvent`), hotkeys, menu bar
   (`NSWorkspace.open`).

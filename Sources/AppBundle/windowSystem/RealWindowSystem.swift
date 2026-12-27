@@ -145,13 +145,25 @@ final class RealWindowSystem: WindowSystem {
         NSRunningApplication(processIdentifier: pid).map { !$0.isTerminated } ?? false
     }
 
+    // MARK: Running applications
+
+    var runningApps: [any RunningApp] { NSWorkspace.shared.runningApplications.map(RealRunningApp.init) }
+
+    func runningApp(pid: pid_t) -> (any RunningApp)? {
+        NSRunningApplication(processIdentifier: pid).map(RealRunningApp.init)
+    }
+
+    var frontmostApp: (any RunningApp)? { NSWorkspace.shared.frontmostApplication.map(RealRunningApp.init) }
+
+    func observeWorkspace(_ handler: @escaping @Sendable (WorkspaceEvent) -> Void) -> any WorkspaceObservation {
+        RealWorkspaceObservation(handler)
+    }
+
     func launchHasParentApp(pid: pid_t) -> Bool? {
         guard let launchServices = unsafe launchServices, let asn = unsafe launchServices.create(nil, pid)?.takeRetainedValue() else { return nil }
         guard let info = unsafe launchServices.copy(kLSDefaultSessionID, asn, nil)?.takeRetainedValue() as? [String: Any] else { return nil }
         return info["LSParentASN"] != nil
     }
-
-    var frontmostAppBundleId: String? { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
 
     // MARK: Time and display frames
 
@@ -276,5 +288,52 @@ private final class DisplayFrameTicker: NSObject, FrameTicker {
         displayLink = nil
         timer?.invalidate()
         timer = nil
+    }
+}
+
+/// An app as `NSRunningApplication` describes it.
+final class RealRunningApp: RunningApp, @unchecked Sendable {
+    private let app: NSRunningApplication
+    init(_ app: NSRunningApplication) { self.app = app }
+
+    var pid: pid_t { app.processIdentifier }
+    var bundleId: String? { app.bundleIdentifier }
+    var localizedName: String? { app.localizedName }
+    var bundleURL: URL? { app.bundleURL }
+    var executableURL: URL? { app.executableURL }
+    var launchDate: Date? { app.launchDate }
+    var activationPolicy: NSApplication.ActivationPolicy { app.activationPolicy }
+    var isHidden: Bool { app.isHidden }
+    var isTerminated: Bool { app.isTerminated }
+    func activate() -> Bool { app.activate(options: .activateIgnoringOtherApps) }
+    func unhide() { app.unhide() }
+    func terminate() -> Bool { app.terminate() }
+}
+
+/// NSWorkspace's app notifications, on the main queue, as `WorkspaceEvent`s.
+private final class RealWorkspaceObservation: WorkspaceObservation, @unchecked Sendable {
+    private let tokens: [any NSObjectProtocol]
+
+    init(_ handler: @escaping @Sendable (WorkspaceEvent) -> Void) {
+        let center = NSWorkspace.shared.notificationCenter
+        @Sendable func app(_ notification: Notification) -> (pid_t, String?) {
+            let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            return (app?.processIdentifier ?? 0, app?.bundleIdentifier)
+        }
+        let kinds: [(Notification.Name, @Sendable (Notification) -> WorkspaceEvent)] = [
+            (NSWorkspace.didLaunchApplicationNotification, { let (p, b) = app($0); return .launched(pid: p, bundleId: b) }),
+            (NSWorkspace.didActivateApplicationNotification, { let (p, b) = app($0); return .activated(pid: p, bundleId: b) }),
+            (NSWorkspace.didHideApplicationNotification, { let (p, b) = app($0); return .hidden(pid: p, bundleId: b) }),
+            (NSWorkspace.didUnhideApplicationNotification, { let (p, b) = app($0); return .unhidden(pid: p, bundleId: b) }),
+            (NSWorkspace.didTerminateApplicationNotification, { let (p, b) = app($0); return .terminated(pid: p, bundleId: b) }),
+            (NSWorkspace.activeSpaceDidChangeNotification, { _ in .activeSpaceChanged }),
+        ]
+        tokens = kinds.map { name, event in
+            center.addObserver(forName: name, object: nil, queue: .main) { handler(event($0)) }
+        }
+    }
+
+    func stop() {
+        for token in tokens { NSWorkspace.shared.notificationCenter.removeObserver(token) }
     }
 }

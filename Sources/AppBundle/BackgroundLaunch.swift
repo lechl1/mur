@@ -40,7 +40,7 @@ extension MacApp {
     /// No app asked for this launch and launchd is its parent. `nil` when
     /// the private API isn't there (a future macOS).
     @MainActor var wasStartedInBackground: Bool? {
-        let pid = nsApp.processIdentifier
+        let pid = runningApp.pid
         if let cached = startedInBackgroundCache[pid] { return cached }
         let value = startedInBackground(pid: pid, windowSystem)
         startedInBackgroundCache[pid] = value
@@ -66,7 +66,7 @@ func startedInBackground(pid: pid_t, _ system: any WindowSystem) -> Bool? {
 /// `BackgroundLaunch`).
 @MainActor func declinesBackgroundLaunchFocus(_ window: Window) -> Bool {
     guard let app = window.app as? MacApp, focus.windowOrNil?.app.pid != app.pid else { return false }
-    let launchDate = app.nsApp.launchDate
+    let launchDate = app.runningApp.launchDate
     // Only ask LaunchServices about an app that just started.
     guard let launchDate, Date.now.timeIntervalSince(launchDate) <= BackgroundLaunch.grace else { return false }
     return BackgroundLaunch.declinesFocus(

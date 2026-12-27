@@ -9,7 +9,7 @@ import os
 // minimum SDK is macOS 15.
 nonisolated(unsafe) let signposter = OSSignposter(subsystem: aeroSpaceAppId, category: .pointsOfInterest)
 
-let myPid = NSRunningApplication.current.processIdentifier
+let myPid = ProcessInfo.processInfo.processIdentifier
 let lockScreenAppBundleId = "com.apple.loginwindow"
 
 @MainActor

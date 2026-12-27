@@ -16,8 +16,8 @@ import os
 /// Not yet behind it (AGENTS.md lists them): the per-app Accessibility
 /// threads of `MacApp`/`MacWindow`, which keep their elements and
 /// subscriptions and are stood in for, one level up, by `TestApp` /
-/// `TestWindow` (built on the fake); `NSRunningApplication` registration;
-/// `NSScreen` (behind `Monitor`); activation, hotkeys and mouse posting.
+/// `TestWindow` (built on the fake); `NSScreen` (behind `Monitor`);
+/// hotkeys, global input monitors and mouse posting.
 protocol WindowSystem: AnyObject, Sendable {
     // MARK: Accessibility
 
@@ -61,7 +61,20 @@ protocol WindowSystem: AnyObject, Sendable {
     /// Whether LaunchServices recorded an app that asked for this launch
     /// (Dock, Finder, Spotlight…); `nil` when it can't be asked.
     func launchHasParentApp(pid: pid_t) -> Bool?
-    var frontmostAppBundleId: String? { get }
+
+    // MARK: Running applications
+
+    /// Every app running (`NSWorkspace.runningApplications`), in launch order.
+    var runningApps: [any RunningApp] { get }
+    /// The app of `pid` (`NSRunningApplication(processIdentifier:)`);
+    /// `nil` for a process that is no app, or gone.
+    func runningApp(pid: pid_t) -> (any RunningApp)?
+    /// The app with the menu bar (`NSWorkspace.frontmostApplication`).
+    var frontmostApp: (any RunningApp)? { get }
+    /// Delivers what happens to apps (`WorkspaceEvent`, NSWorkspace's
+    /// notifications) to `handler`, a moment after it happens, until the
+    /// observation is stopped.
+    func observeWorkspace(_ handler: @escaping @Sendable (WorkspaceEvent) -> Void) -> any WorkspaceObservation
 
     // MARK: Time and display frames
 
@@ -79,6 +92,67 @@ protocol WindowSystem: AnyObject, Sendable {
     var isLeftMouseButtonDown: Bool { get }
     /// In AppKit's coordinates: from the bottom-left of the main screen.
     var mouseLocation: CGPoint { get }
+}
+
+/// mur — an app as macOS runs it (`NSRunningApplication`). Live: every
+/// property is asked again when read.
+protocol RunningApp: AnyObject, Sendable {
+    var pid: pid_t { get }
+    var bundleId: String? { get }
+    var localizedName: String? { get }
+    var bundleURL: URL? { get }
+    var executableURL: URL? { get }
+    var launchDate: Date? { get }
+    var activationPolicy: NSApplication.ActivationPolicy { get }
+    var isHidden: Bool { get }
+    var isTerminated: Bool { get }
+    /// Brings it to the front, before other apps (`activateIgnoringOtherApps`).
+    @discardableResult func activate() -> Bool
+    func unhide()
+    /// Asks it to quit, as ⌘Q would.
+    @discardableResult func terminate() -> Bool
+}
+
+extension RunningApp {
+    var idForDebug: String {
+        "PID: \(pid) ID: \(bundleId ?? executableURL?.description ?? "")"
+    }
+}
+
+/// What happened to an app (NSWorkspace's notifications), with the app's
+/// pid and bundle id as they were when it happened.
+enum WorkspaceEvent: Sendable, Equatable {
+    case launched(pid: pid_t, bundleId: String?)
+    case activated(pid: pid_t, bundleId: String?)
+    case hidden(pid: pid_t, bundleId: String?)
+    case unhidden(pid: pid_t, bundleId: String?)
+    case terminated(pid: pid_t, bundleId: String?)
+    /// The active Space changed (`activeSpaceDidChangeNotification`).
+    case activeSpaceChanged
+
+    /// NSWorkspace's name for it: what the refresh it starts is logged as.
+    var notificationName: String {
+        switch self {
+            case .launched: NSWorkspace.didLaunchApplicationNotification.rawValue
+            case .activated: NSWorkspace.didActivateApplicationNotification.rawValue
+            case .hidden: NSWorkspace.didHideApplicationNotification.rawValue
+            case .unhidden: NSWorkspace.didUnhideApplicationNotification.rawValue
+            case .terminated: NSWorkspace.didTerminateApplicationNotification.rawValue
+            case .activeSpaceChanged: NSWorkspace.activeSpaceDidChangeNotification.rawValue
+        }
+    }
+
+    var bundleId: String? {
+        switch self {
+            case .launched(_, let id), .activated(_, let id), .hidden(_, let id), .unhidden(_, let id), .terminated(_, let id): id
+            case .activeSpaceChanged: nil
+        }
+    }
+}
+
+/// A running `observeWorkspace`.
+protocol WorkspaceObservation: AnyObject, Sendable {
+    func stop()
 }
 
 /// An Accessibility call that didn't get an answer.

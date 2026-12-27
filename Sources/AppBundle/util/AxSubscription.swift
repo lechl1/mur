@@ -25,7 +25,7 @@ final class AxSubscription {
     }
 
     static func bulkSubscribe(
-        _ nsApp: NSRunningApplication,
+        _ runningApp: any RunningApp,
         _ ax: AXUIElement,
         _ job: RunLoopJob,
         _ handlerToNotifKeyMapping: HandlerToNotifKeyMapping,
@@ -34,7 +34,7 @@ final class AxSubscription {
         var visitedNotifKeys: Set<String> = []
         for unsafe (handler, notifKeys) in unsafe handlerToNotifKeyMapping {
             try job.checkCancellation()
-            guard let obs = unsafe AXObserver.new(nsApp.processIdentifier, handler) else { return [] }
+            guard let obs = unsafe AXObserver.new(runningApp.pid, handler) else { return [] }
             let subscription = AxSubscription(obs: obs, ax: ax)
             for key: String in notifKeys {
                 try job.checkCancellation()

@@ -11,7 +11,7 @@ private var focusedApp: (any AbstractApp)? {
             return appForTests
         } else {
             check(appForTests == nil)
-            return switch NSWorkspace.shared.frontmostApplication {
+            return switch windowSystem.frontmostApp {
                 case let frontmostApplication?: try await MacApp.getOrRegister(frontmostApplication)
                 case nil: nil
             }

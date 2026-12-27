@@ -19,7 +19,7 @@ import Foundation
 @MainActor
 func wasReopenedAtLogin(_ window: Window) -> Bool {
     guard isRestoringWindowState, let app = window.app as? MacApp else { return false }
-    return isLoginBurstLaunch(app: app.nsApp.launchDate, login: consoleLoginDate)
+    return isLoginBurstLaunch(app: app.runningApp.launchDate, login: consoleLoginDate)
 }
 
 /// How long after login an app launch still counts as macOS reopening the

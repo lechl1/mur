@@ -44,6 +44,10 @@ struct RealWindowSystemTest {
         try await withRealHost { try await WindowSystemScenarios.aHungAppKeepsItsWindowsButDoesNotAnswer($0) }
     }
 
+    @Test func anAppIsDescribedAndItsQuitIsSeen() async throws {
+        try await withRealHost { try await WindowSystemScenarios.anAppIsDescribedAndItsQuitIsSeen($0) }
+    }
+
     /// The process table: the fake answers these from its own table.
     @Test func theKernelKnowsThisProcess() {
         let system = RealWindowSystem()
@@ -167,9 +171,21 @@ final class RealScenarioHost: ScenarioHost {
         try? await Task.sleep(for: .milliseconds(400))
     }
 
+    /// The test process is no `NSApplication`: NSWorkspace doesn't send it
+    /// the app notifications (none came in five runs; the daemon gets them).
+    let deliversWorkspaceEvents = false
+
     /// The app closes it (`MurTestWindows` has no close button to press).
     func close(pid: pid_t, windowId: UInt32) async {
         processes.first { $0.process.processIdentifier == pid }?.stdin.fileHandleForWriting.write(Data("close \(windowId)\n".utf8))
+    }
+
+    /// The helper quits when its stdin closes.
+    func quit(pid: pid_t) async {
+        guard let i = processes.firstIndex(where: { $0.process.processIdentifier == pid }) else { return }
+        let (process, stdin) = processes.remove(at: i)
+        try? stdin.fileHandleForWriting.close()
+        await Task.detached { process.waitUntilExit() }.value
     }
 
     /// SIGSTOP: the process is still there, it just doesn't run.

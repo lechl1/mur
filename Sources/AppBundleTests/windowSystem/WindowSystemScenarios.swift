@@ -20,7 +20,15 @@ protocol ScenarioHost {
     func close(pid: pid_t, windowId: UInt32) async
     /// The app stops answering (hangs) or answers again.
     func setResponsive(pid: pid_t, _ value: Bool) async
+    /// The app quits.
+    func quit(pid: pid_t) async
+    /// Whether this process is sent NSWorkspace's app notifications.
+    var deliversWorkspaceEvents: Bool { get }
 }
+
+/// The bundle id of the scenarios' app (`MurTestWindows`'s Info.plist).
+let scenarioAppBundleId = "com.mur.test-windows"
+
 
 struct ScenarioWindow {
     /// No `:` (`MurTestWindows` splits its arguments on it).
@@ -35,6 +43,13 @@ final class AxEventLog: Sendable {
     private let events = OSAllocatedUnfairLock<[AxEvent]>(initialState: [])
     func append(_ event: AxEvent) { events.withLock { $0.append(event) } }
     func take() -> [AxEvent] { events.withLock { state in defer { state = [] }; return state } }
+}
+
+/// Collects what `observeWorkspace` delivers, from any thread.
+final class WorkspaceEventLog: Sendable {
+    private let events = OSAllocatedUnfairLock<[WorkspaceEvent]>(initialState: [])
+    func append(_ event: WorkspaceEvent) { events.withLock { $0.append(event) } }
+    func take() -> [WorkspaceEvent] { events.withLock { state in defer { state = [] }; return state } }
 }
 
 /// The scenarios, each checking one behaviour of the window system that mur
@@ -181,6 +196,37 @@ enum WindowSystemScenarios {
         await host.setResponsive(pid: pid, true)
         #expect(try host.system.axWindowIds(pid: pid) == [id])
     }
+
+    /// A running app as NSRunningApplication describes it, and its quit as
+    /// NSWorkspace reports it: gone from the running apps and the process
+    /// table, its windows with it, `terminated` delivered a moment later.
+    static func anAppIsDescribedAndItsQuitIsSeen(_ host: some ScenarioHost) async throws {
+        let (pid, ids) = try await host.open([ScenarioWindow(title: "mur test - quits", frame: frame)], sizeStep: nil)
+        await host.settle()
+        let app = try #require(host.system.runningApp(pid: pid))
+        #expect(app.pid == pid)
+        #expect(app.bundleId == scenarioAppBundleId)
+        #expect(app.activationPolicy == .prohibited) // LSBackgroundOnly
+        #expect(!app.isTerminated)
+        #expect(!app.isHidden)
+        // Started as a plain process, not through LaunchServices: no date.
+        #expect(app.launchDate == nil)
+        #expect(host.system.runningApps.contains { $0.pid == pid })
+        #expect(host.system.isProcessRunning(pid))
+
+        let log = WorkspaceEventLog()
+        let observation = host.system.observeWorkspace { log.append($0) }
+        defer { observation.stop() }
+        await host.quit(pid: pid)
+        await host.settle()
+        if host.deliversWorkspaceEvents {
+            #expect(log.take().contains(.terminated(pid: pid, bundleId: scenarioAppBundleId)))
+        }
+        #expect(!host.system.isProcessRunning(pid))
+        #expect(!host.system.runningApps.contains { $0.pid == pid })
+        #expect(host.system.runningApp(pid: pid)?.isTerminated != false)
+        #expect(host.system.windowServerWindows(.onScreen)?.contains { ids.contains($0.windowId) } == false)
+    }
 }
 
 /// The fake suite's host: a private `FakeWindowSystem`, so a scenario never
@@ -194,7 +240,7 @@ final class FakeScenarioHost: ScenarioHost {
     func open(_ windows: [ScenarioWindow], sizeStep: CGSize?) async throws -> (pid: pid_t, windowIds: [UInt32]) {
         let pid = nextPid
         nextPid += 1
-        fake.addApp(pid: pid)
+        fake.launchApp(pid: pid, bundleId: scenarioAppBundleId, activationPolicy: .prohibited, launchDate: nil)
         fake.updateApp(pid) { $0.sizeStep = sizeStep }
         var ids: [UInt32] = []
         for window in windows {
@@ -209,4 +255,6 @@ final class FakeScenarioHost: ScenarioHost {
     func settle() async { fake.settle() }
     func close(pid _: pid_t, windowId: UInt32) async { fake.closeWindow(windowId) }
     func setResponsive(pid: pid_t, _ value: Bool) async { fake.setResponsive(pid, value) }
+    func quit(pid: pid_t) async { fake.quitApp(pid) }
+    let deliversWorkspaceEvents = true
 }

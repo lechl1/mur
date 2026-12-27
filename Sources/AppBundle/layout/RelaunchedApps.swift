@@ -53,7 +53,7 @@ struct RelaunchedApps {
 /// Whether `macApp`'s process started a moment ago, while mur runs.
 @MainActor
 func isFreshLaunch(_ macApp: MacApp) -> Bool {
-    !isStartup && RelaunchedApps.isFreshLaunch(macApp.nsApp.launchDate)
+    !isStartup && RelaunchedApps.isFreshLaunch(macApp.runningApp.launchDate)
 }
 
 @MainActor var relaunchedApps = RelaunchedApps()
