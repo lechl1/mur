@@ -174,7 +174,13 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   the newcomer at its natural width and centres. Columns already on screen
   keep their widths when a window joins. The startup restore gives each
   column the width it had in the saved arrangement, and the defaults only
-  to a column the arrangement doesn't know.
+  to a column the arrangement doesn't know. **A window restored into a
+  column that already has a window keeps that column's width** (a row's
+  height in portrait; `restoredLaneWidth`): the restored window's saved
+  width used to replace the one on screen. Only when that is less than
+  the window's minimum (`minimumSizes`, `minimum-window-width`) does the
+  column grow, to exactly the minimum, the others giving the room
+  (`laneExtents`).
 
 - **A moved window keeps its size** (`MovedWindowSize.swift`). Sizes are
   converted through the rect the window rendered at, in points, so they

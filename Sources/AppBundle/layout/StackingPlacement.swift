@@ -630,14 +630,17 @@ private func runCoordinatedRestore() async {
             group.compactMap { t in t.width.map { (t.window.windowId, $0) } },
             uniquingKeysWith: { first, _ in first },
         )
+        //
+        // A window restored INTO a column that already has a window keeps
+        // that column's width (height in portrait): its saved width used
+        // to replace the one on screen. Only if that is less than the
+        // window's minimum (`minimumSizes`, `minimum-window-width`) does
+        // the column grow, as far as the minimum, taking the room from the
+        // others (`laneExtents`, at render).
         for lane in layout.usedLanes {
             let ids = layout.windows(in: lane)
-            if let saved = ids.lazy.compactMap({ savedWidthById[$0] }).first {
-                layout.setLaneAbsoluteWidth(saved, lane: lane)
-                continue
-            }
-            if !isStartupRestore, let kept = ids.lazy.compactMap({ existingWidthById[$0] }).first {
-                layout.setLaneAbsoluteWidth(kept, lane: lane)
+            if let width = restoredLaneWidth(ids, onScreen: existingWidthById, saved: savedWidthById) {
+                layout.setLaneAbsoluteWidth(width, lane: lane)
                 continue
             }
             let hasTerminal = ids.contains {
@@ -918,6 +921,16 @@ func persistWindowStateNow(
     captureArrangement(snapshot, into: arrangement)
     if Task.isCancelled { return }
     await captureAllTerminalSessions(snapshot, into: terminals)
+}
+
+/// The width a restored column gets, from the windows in it (`ids`): the
+/// width on screen of a column a window was already in (`onScreen`, keyed
+/// by the windows outside the restore group), else the saved width of a
+/// restored window in it, else nil (the defaults). A window restored into
+/// a column keeps that column's width; a minimum it can't fit in still
+/// wins, at render (`StackingLayout.laneExtents`).
+func restoredLaneWidth(_ ids: [WindowId], onScreen: [WindowId: CGFloat], saved: [WindowId: CGFloat]) -> CGFloat? {
+    ids.lazy.compactMap { onScreen[$0] }.first ?? ids.lazy.compactMap { saved[$0] }.first
 }
 
 /// A window of a restore group: where it was saved (a lane and a slot,
