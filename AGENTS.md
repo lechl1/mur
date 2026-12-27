@@ -345,6 +345,11 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   then the async restore's remembered cell) is avoided instead by
   `openedLaterIds`: outside restore mode, a window opened while mur is running
   keeps the cell it was mounted in and is only *remembered* by title.
+  A window that registers while mur runs and goes straight back to a spot
+  remembered for it (unparked, `ClosedElsewhere`, its app's ghost cell)
+  skips the restore even in restore mode (`placedAtItsSpotIds`): the
+  restore placed it again from the saved file, and a filemanager reopened
+  in the minute after mur's reinstall moved twice.
 - **Only the user floats a window.** A window floats only if it was floated
   through mur — `layout floating` (also from `on-window-detected`) or
   `stacking-float` — and recorded in `explicitlyFloatingWindowIds`. Such a

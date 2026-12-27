@@ -208,6 +208,7 @@ final class MacWindow: Window {
         windowSizeLimits.forget(windowId)
         forgetFillAttempts(windowId)
         templatePlacedIds.remove(windowId)
+        placedAtItsSpotIds.remove(windowId)
         launchedWindowIds.remove(windowId)
         forgetOpenedLater(windowId)
         forgetParkedCell(windowId)

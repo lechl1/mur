@@ -112,6 +112,21 @@ func tileInTreeIfInGrid(_ window: Window, in workspace: Workspace) {
     window.bind(to: workspace.rootTilingContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
 }
 
+/// mur — WINDOWS ALREADY BACK IN THEIR SPOT. A window that registers
+/// while mur runs and goes straight back to a spot remembered for it
+/// (unparked, a window like it that closed elsewhere, its app's ghost cell)
+/// is where it belongs: the coordinated restore leaves it there. In
+/// restore mode (`restoreSettle` after mur starts) it used to place it
+/// again from the saved file, and a filemanager reopened after mur's
+/// reinstall moved twice. Not the startup batch, nor a window macOS
+/// reopened at login: those registered on whichever workspace was active.
+@MainActor var placedAtItsSpotIds: Set<WindowId> = []
+
+@MainActor
+private func markPlacedAtItsSpot(_ window: Window) {
+    if !isStartup, !wasReopenedAtLogin(window) { placedAtItsSpotIds.insert(window.windowId) }
+}
+
 /// mur — windows registered while mur was already running (not part of the
 /// startup batch), waiting for the coordinated restore to look at them.
 @MainActor private var openedLaterIds: Set<WindowId> = []
@@ -183,11 +198,17 @@ private func mountInStackingLayout(_ window: Window, in workspace: Workspace) ->
     // was, not where a new window would go.
     let unparked = workspace.stackingLayout.unpark(window.windowId)
     forgetParkedCell(window.windowId)
-    if unparked { return "back to where it was" }
+    if unparked {
+        markPlacedAtItsSpot(window)
+        return "back to where it was"
+    }
 
     // mur — a window like one that closed here while the user was elsewhere
     // (an app restarting) takes that window's spot (`ClosedElsewhere`).
-    if placeReturningWindow(window.windowId, in: workspace) { return "back to where a window like it closed" }
+    if placeReturningWindow(window.windowId, in: workspace) {
+        markPlacedAtItsSpot(window)
+        return "back to where a window like it closed"
+    }
 
     // mur — recognized terminals open in their OWN column at a fixed
     // width fraction (1/3, or 1/5 on ultrawide), independent of the
@@ -230,6 +251,7 @@ private func mountInStackingLayout(_ window: Window, in workspace: Workspace) ->
         workspace: workspace.name, windowId: window.windowId,
         isPlaced: { workspace.stackingLayout.placements[$0] != nil },
     ), workspace.stackingLayout.placeBeside(window.windowId, cell) {
+        markPlacedAtItsSpot(window)
         return "its app's ghost cell"
     }
 
@@ -260,7 +282,7 @@ private func mountInStackingLayout(_ window: Window, in workspace: Workspace) ->
 /// Windows awaiting a coordinated restore, and the debounced task that runs
 /// it. Restore is batched (not per-window) so a whole workspace — including
 /// multi-row columns — is reconstructed together; see `runCoordinatedRestore`.
-@MainActor private var pendingRestoreIds: Set<WindowId> = []
+@MainActor var pendingRestoreIds: Set<WindowId> = []
 @MainActor private var coordinatedRestoreTask: Task<Void, Never>?
 
 /// Queue `window` for a coordinated restore of its remembered state.
@@ -276,6 +298,11 @@ func restoreWindowStateOnRegister(_ window: Window) {
     guard config.experimentalStackingLayout, needsCoordinatedRestore(window) else { return }
     // Placed from a layout template: that cell is the one the user asked for.
     if templatePlacedIds.remove(window.windowId) != nil { return }
+    // Back in the spot remembered for it (`placedAtItsSpotIds`).
+    if placedAtItsSpotIds.remove(window.windowId) != nil {
+        persistWindowStateAfterOpen()
+        return
+    }
     // Started by `mur launch`: it stays where it opened, not where a window
     // of the same title once was.
     if launchedWindowIds.contains(window.windowId) { return }
