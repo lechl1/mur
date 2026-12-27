@@ -623,7 +623,14 @@ happened to be. A closed window stays in the array as a **ghost**:
 `Arrangement.merge` keeps the live screen as the truth and re-inserts each
 ghost beside its old neighbours. A window of that app opening later (an
 app restart) takes the ghost's spot synchronously at registration
-(`takeGhostCell` → `StackingLayout.placeBeside`), and the startup restore
+(`takeGhostCell` → `StackingLayout.placeBeside`). Of an app's ghosts it
+takes the one with its title, else the most alike, else the one closed
+last (`Arrangement.bestGhost`, `ArrangedWindow.closedAt`, stamped by the
+save that first finds the window gone); it used to take the first in
+column order, and a reinstalled filemanager came back every time into
+column 0, where an old untitled window of it had once been. An untitled
+ghost of an app with a titled entry on the workspace is dropped: a
+window caught before it had a title. The startup restore
 `claimAll`s entries by identity, then terminal cwd, then app — **in passes
 over the whole batch**, so every exact match is made before any app guess.
 Claiming window by window let a Brave window whose tab title had changed

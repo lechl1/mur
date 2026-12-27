@@ -66,6 +66,11 @@ struct ArrangedWindow: Codable, Hashable {
     /// window of the app, the restore's claims), and it goes when its
     /// window closes or comes back (`Arrangement.merge`).
     var away: Bool? = nil
+    /// When its window closed (the save that first found it gone), nil
+    /// for one still open or saved before this existed. Of an app's
+    /// ghosts, a new window of it takes the one closed last
+    /// (`ghostCell`): that is where the app's window was a moment ago.
+    var closedAt: Date? = nil
 
     var isAway: Bool { away == true }
 
@@ -93,8 +98,10 @@ struct ArrangedWindow: Codable, Hashable {
         return appId == other.appId && windowId == other.windowId && pid == other.pid
     }
 
-    func asGhost() -> ArrangedWindow {
+    /// The entry as a ghost; one that was open closed `closedAt`.
+    func asGhost(closedAt now: Date? = nil) -> ArrangedWindow {
         var w = self
+        if live != false, let now { w.closedAt = now }
         w.live = false
         return w
     }
@@ -196,6 +203,7 @@ enum Arrangement {
         live: [ArrangedColumn],
         heldElsewhere: [ArrangedWindow] = [],
         isOpen: (WindowId) -> Bool = { _ in false },
+        now: Date = .now,
     ) -> (columns: [ArrangedColumn], liveAt: [Path: Int]) {
         let flatLive = live.flatMap(\.windows)
         let liveKeys = Set(flatLive)
@@ -248,9 +256,16 @@ enum Arrangement {
         func locateColumn(_ c: Int) -> Int? {
             saved[c].windows.indices.lazy.compactMap { locate(Path(column: c, row: $0)) }.first?.column
         }
+        // An untitled ghost of an app that has a titled entry here is a
+        // window caught before it had a title: it says nothing the titled
+        // one doesn't, and it was taken first by every later window of the
+        // app (the filemanager came back into its column 0 at each install).
+        let titledApps = Set((saved.flatMap(\.windows) + flatLive).filter { !$0.title.isEmpty && !$0.isAway }.map(\.appId))
         for p in paths(saved) where !held.contains(p) {
             let col = saved[p.column]
-            let ghost = Cell(window: col.windows[p.row].asGhost(), from: p, liveIndex: nil)
+            let entry = col.windows[p.row]
+            if entry.title.isEmpty, !entry.isAway, titledApps.contains(entry.appId) { continue }
+            let ghost = Cell(window: entry.asGhost(closedAt: now), from: p, liveIndex: nil)
             let known = result.map { $0.cells.map { ghost.window.offset(to: $0.window) } }
             if let spot = RelativePosition.bestPlacement(known) {
                 switch spot {
@@ -305,13 +320,15 @@ enum Arrangement {
     /// to the window there now, nil for a ghost).
     static func ghostCell(
         appId: String,
+        title: String? = nil,
         in columns: [ArrangedColumn],
         windowAt: (Path) -> WindowId?,
     ) -> (path: Path, cell: StackingLayout.ParkedCell)? {
-        guard let p = paths(columns).first(where: {
+        let ghosts = paths(columns).filter {
             let w = columns[$0.column].windows[$0.row]
             return windowAt($0) == nil && w.appId == appId && !w.isAway
-        })
+        }
+        guard let p = bestGhost(ghosts.map { columns[$0.column].windows[$0.row] }, title: title).map({ ghosts[$0] })
         else { return nil }
         let rows = columns[p.column].windows.indices
         func column(_ c: Int) -> [WindowId] {
@@ -331,6 +348,21 @@ enum Arrangement {
 }
 
 extension Arrangement {
+    /// Which of an app's ghosts a new window of it takes: the one with its
+    /// title, else the most alike title (`bestTitleMatch`), else the one
+    /// closed last, else the first. Taking the first in column order put
+    /// every relaunch in the spot of the app's oldest ghost, wherever its
+    /// window had been since.
+    static func bestGhost(_ ghosts: [ArrangedWindow], title: String?) -> Int? {
+        guard !ghosts.isEmpty else { return nil }
+        if let title, !title.isEmpty {
+            if let i = ghosts.firstIndex(where: { $0.title == title }) { return i }
+            if let i = bestTitleMatch(title, among: ghosts.map(\.title)) { return i }
+        }
+        // `max` keeps the first of equals: without dates, the first.
+        return ghosts.indices.max { (ghosts[$0].closedAt ?? .distantPast) < (ghosts[$1].closedAt ?? .distantPast) }
+    }
+
     /// What `entry` remembers of the windows on screen now, by their ids
     /// (`windowAt`, nil for a ghost).
     static func relativeIds(
@@ -419,12 +451,20 @@ final class ArrangementStore {
         }
     }
 
-    /// The first ghost of `appId` on `workspace`, as a cell to place a new
+    /// The ghost of `appId` on `workspace` a window titled `title` takes
+    /// (`bestGhost`), as a cell to place a new
     /// window in; marks it held by `windowId`.
-    func takeGhostCell(appId: String, workspace: String, windowId: WindowId, isPlaced: (WindowId) -> Bool) -> StackingLayout.ParkedCell? {
+    func takeGhostCell(
+        appId: String,
+        title: String? = nil,
+        workspace: String,
+        windowId: WindowId,
+        isPlaced: (WindowId) -> Bool,
+    ) -> StackingLayout.ParkedCell? {
         let ids = liveIds[workspace] ?? [:]
         guard let found = Arrangement.ghostCell(
             appId: appId,
+            title: title,
             in: workspaces[workspace] ?? [],
             windowAt: { ids[$0].flatMap { isPlaced($0) ? $0 : nil } },
         ) else { return nil }

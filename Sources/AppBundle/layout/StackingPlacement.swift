@@ -225,7 +225,9 @@ private func mountInStackingLayout(_ window: Window, in workspace: Workspace) ->
     // beside the same neighbours — not under whichever column has focus.
     // Not a window `mur launch` started: the user asked for a new one here.
     if !launchedWindowIds.contains(window.windowId), let cell = arrangementStore.takeGhostCell(
-        appId: appId, workspace: workspace.name, windowId: window.windowId,
+        appId: appId,
+        title: lastKnownWindowTitles[window.windowId].map { normalizedSessionTitle($0) ?? $0 },
+        workspace: workspace.name, windowId: window.windowId,
         isPlaced: { workspace.stackingLayout.placements[$0] != nil },
     ), workspace.stackingLayout.placeBeside(window.windowId, cell) {
         return "its app's ghost cell"

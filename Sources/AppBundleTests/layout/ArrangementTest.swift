@@ -59,6 +59,48 @@ struct ArrangementTest {
         #expect(Arrangement.ghostCell(appId: "nope", in: columns, windowAt: { ids[$0] }) == nil)
     }
 
+    /// The reported bug: the filemanager, reinstalled, came back every time
+    /// into column 0, where an old untitled window of it had once been,
+    /// not under creeper, where its window had been a moment before.
+    @Test func reinstalledAppTakesTheGhostClosedLast() {
+        let fm = "lab.home.filemanager"
+        let t0 = Date(timeIntervalSinceReferenceDate: 0)
+        // The untitled one closed long ago; the titled one under creeper now.
+        let old = Arrangement.merge(saved: [], live: [col(w("x")), col(w("", fm))]).columns
+        let stale = Arrangement.merge(saved: old, live: [col(w("x"))], now: t0).columns
+        #expect(stale.flatMap(\.windows).contains { $0.appId == fm && $0.closedAt == t0 })
+        // Saved before untitled ghosts were dropped: one sits in column 0.
+        var columns = [col(w("x")), col(w("creeper", "lab.home.creeper"), w("filemanager", fm))]
+        columns.insert(col(stale[1].windows[0]), at: 0)
+        let ids: [Arrangement.Path: WindowId] = [.init(column: 1, row: 0): 1, .init(column: 2, row: 0): 2]
+        let closed = Arrangement.merge(saved: columns, live: [col(w("x")), col(w("creeper", "lab.home.creeper"))], now: t0 + 60)
+        // The untitled ghost goes: the app has a titled entry here.
+        #expect(!closed.columns.flatMap(\.windows).contains { $0.appId == fm && $0.title.isEmpty })
+        #expect(closed.columns.flatMap(\.windows).first { $0.appId == fm }?.closedAt == t0 + 60)
+
+        // A file saved before then still has both: the one closed last wins,
+        // with no title to go by; an undated one loses to a dated one.
+        var dated = columns
+        dated[2].windows[1].closedAt = t0 + 60
+        let found = Arrangement.ghostCell(appId: fm, in: dated, windowAt: { ids[$0] })
+        #expect(found?.path == .init(column: 2, row: 1))
+        #expect(found?.cell.above == [2])
+        // Its title, when known, wins over the date.
+        var titled = columns
+        titled[0].windows[0].closedAt = t0 + 120
+        #expect(Arrangement.ghostCell(appId: fm, title: "filemanager", in: titled, windowAt: { ids[$0] })?.path == .init(column: 2, row: 1))
+        #expect(Arrangement.ghostCell(appId: fm, in: titled, windowAt: { ids[$0] })?.path == .init(column: 0, row: 0))
+        // No dates, no title: the first, as before.
+        #expect(Arrangement.ghostCell(appId: fm, in: columns, windowAt: { ids[$0] })?.path == .init(column: 0, row: 0))
+    }
+
+    @Test func anUntitledGhostStaysWhenItIsAllTheAppHas() {
+        // A Brave web app's window has no title: its ghost is its only spot.
+        let pwa = "com.brave.Browser.app.x"
+        let merged = Arrangement.merge(saved: [col(w("a")), col(w("", pwa))], live: [col(w("a"))]).columns
+        #expect(merged.flatMap(\.windows).contains { $0.appId == pwa })
+    }
+
     @Test func reopenedWindowLandsInItsOldSpot() {
         // Terminals in three columns, creeper was under the middle one and
         // its app restarted: the new window goes back there.
