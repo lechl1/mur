@@ -44,6 +44,10 @@ struct RealWindowSystemTest {
         try await withRealHost { try await WindowSystemScenarios.aHungAppKeepsItsWindowsButDoesNotAnswer($0) }
     }
 
+    @Test func aWindowOfOneSizeRefusesTheProbe() async throws {
+        try await withRealHost { try await WindowSystemScenarios.aWindowOfOneSizeRefusesTheProbe($0) }
+    }
+
     @Test func anAppIsDescribedAndItsQuitIsSeen() async throws {
         try await withRealHost { try await WindowSystemScenarios.anAppIsDescribedAndItsQuitIsSeen($0) }
     }
@@ -131,7 +135,8 @@ final class RealScenarioHost: ScenarioHost {
             let f = window.frame
             var arg = "\(window.title):\(f.minX),\(f.minY),\(f.width),\(f.height)"
             arg += ":" + (window.minSize.map { "\($0.width),\($0.height)" } ?? "")
-            if let sizeStep { arg += ":\(sizeStep.width),\(sizeStep.height)" }
+            arg += ":" + (sizeStep.map { "\($0.width),\($0.height)" } ?? "")
+            if let max = window.maxSize { arg += ":\(max.width),\(max.height)" }
             return arg
         }
         let stdout = Pipe()

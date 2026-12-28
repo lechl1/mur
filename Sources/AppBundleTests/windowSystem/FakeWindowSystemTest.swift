@@ -34,6 +34,10 @@ struct FakeWindowSystemTest {
         try await WindowSystemScenarios.aHungAppKeepsItsWindowsButDoesNotAnswer(FakeScenarioHost())
     }
 
+    @Test func aWindowOfOneSizeRefusesTheProbe() async throws {
+        try await WindowSystemScenarios.aWindowOfOneSizeRefusesTheProbe(FakeScenarioHost())
+    }
+
     @Test func anAppIsDescribedAndItsQuitIsSeen() async throws {
         try await WindowSystemScenarios.anAppIsDescribedAndItsQuitIsSeen(FakeScenarioHost())
     }

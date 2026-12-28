@@ -135,6 +135,15 @@ extension AxUiElementMock {
             get(Ax.fullscreenButtonAttr)?.get(Ax.enabledAttr) != true
     }
 
+    /// mur — a standard window with no fullscreen button to use whose zoom
+    /// button doesn't say it's of one size: only asking it tells
+    /// (`SizeProbe`).
+    func mayBeOfOneSize() -> Bool {
+        get(Ax.subroleAttr) == kAXStandardWindowSubrole &&
+            get(Ax.zoomButtonAttr)?.get(Ax.enabledAttr) != false &&
+            get(Ax.fullscreenButtonAttr)?.get(Ax.enabledAttr) != true
+    }
+
     /// mur — why a window floats from the start, as if the user had floated
     /// it: a prompt, a progress report or a window made at one size, not a
     /// window to work in. `nil` for every other window, which tiles.

@@ -380,7 +380,15 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   button to use): ProtonVPN's login window, 340x628, took a row of a
   column it couldn't fill; About This Mac, Calculator, settings windows,
   Join Network, picture-in-picture players and Spotify's miniplayer are
-  the same (`axDumps/`, `Mur.isFixedSize`). It is read from the window
+  the same (`axDumps/`, `Mur.isFixedSize`). Buttons don't always say:
+  TailRemote's window (500x615) has its zoom button enabled and takes no
+  other size, and System Settings or VS Code without native fullscreen
+  look the same and do resize. So a standard window without a fullscreen
+  button whose zoom button doesn't decide (`mayBeOfOneSize`) is asked
+  (`SizeProbe`): a point smaller, then a point larger, read back, then its
+  own size again; taking neither, it floats. The real suite checks the
+  probe on an `NSWindow` whose `minSize` and `maxSize` are equal
+  (`aWindowOfOneSizeRefusesTheProbe`). It is read from the window
   itself at every registration, never remembered for its app: the
   "non-resizable" auto-float this replaces measured a window once,
   floated it, and then floated every later window of its app, which left

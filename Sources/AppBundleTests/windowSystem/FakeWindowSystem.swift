@@ -124,6 +124,9 @@ final class FakeWindowSystem: WindowSystem, @unchecked Sendable {
         var title: String?
         var frame: CGRect?
         var minSize: CGSize = .zero
+        /// Larger sizes are refused (`NSWindow.maxSize`); min = max is a
+        /// window of one size (TailRemote's, whose zoom button is enabled).
+        var maxSize: CGSize = CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
         var isMinimized = false
         var isFullscreen = false
         var hasAxElement = true
@@ -600,7 +603,10 @@ extension FakeWindowSystem.State {
     /// The app's answer to a size write: its minimum, then its steps.
     fileprivate mutating func resize(_ windowId: UInt32, to requested: CGSize) {
         guard var window = windows[windowId] else { return }
-        var size = CGSize(width: max(requested.width, window.minSize.width), height: max(requested.height, window.minSize.height))
+        var size = CGSize(
+            width: min(max(requested.width, window.minSize.width), window.maxSize.width),
+            height: min(max(requested.height, window.minSize.height), window.maxSize.height),
+        )
         let step = apps[window.pid]?.sizeStep
         let snapped = step.map { CGSize(width: ($0.width > 0 ? (size.width / $0.width).rounded(.down) * $0.width : size.width), height: ($0.height > 0 ? (size.height / $0.height).rounded(.down) * $0.height : size.height)) }
         let old = window.frame

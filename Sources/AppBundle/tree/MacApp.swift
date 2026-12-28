@@ -250,8 +250,11 @@ final class MacApp: AbstractApp {
 
     /// mur — see `floatsFromStartReason`.
     func floatsFromStartReason(_ windowId: UInt32) async throws -> String? {
-        try await withWindow(windowId) { [appId] window, job in
-            window.floatsFromStartReason(appId)
+        try await withWindow(windowId) { [appId, pid] window, job in
+            if let reason = window.floatsFromStartReason(appId) { return reason }
+            guard window.mayBeOfOneSize() else { return nil }
+            return SizeProbe.refusesEverySize(windowSystem, pid: pid, windowId: windowId) == true
+                ? "a window that takes no other size" : nil
         } ?? nil
     }
 

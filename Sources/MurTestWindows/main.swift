@@ -9,7 +9,7 @@ import AppKit
 // windows, moving the user's to make room. No close button either: the test
 // closes a window through stdin.
 //
-// One argument per window: `title:x,y,width,height[:minWidth,minHeight[:stepWidth,stepHeight]]`,
+// One argument per window: `title:x,y,width,height[:minWidth,minHeight[:stepWidth,stepHeight[:maxWidth,maxHeight]]]`,
 // in Accessibility coordinates (the main screen's top-left is 0,0). `step`
 // makes the window snap its size down to whole steps after every resize, as
 // a terminal snaps to its rows and columns. Commands come on stdin, one per
@@ -23,6 +23,7 @@ struct Spec {
     let frame: CGRect
     let minSize: CGSize?
     let step: CGSize?
+    let maxSize: CGSize?
 
     init?(_ arg: String) {
         let parts = arg.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
@@ -36,6 +37,7 @@ struct Spec {
         self.frame = CGRect(x: frame[0], y: frame[1], width: frame[2], height: frame[3])
         minSize = numbers(2).flatMap { $0.count == 2 ? CGSize(width: $0[0], height: $0[1]) : nil }
         step = numbers(3).flatMap { $0.count == 2 ? CGSize(width: $0[0], height: $0[1]) : nil }
+        maxSize = numbers(4).flatMap { $0.count == 2 ? CGSize(width: $0[0], height: $0[1]) : nil }
     }
 }
 
@@ -75,6 +77,7 @@ func openWindows() -> [NSWindow] {
         window.isReleasedWhenClosed = false
         window.title = spec.title
         if let minSize = spec.minSize { window.minSize = minSize }
+        if let maxSize = spec.maxSize { window.maxSize = maxSize }
         if let step = spec.step {
             let delegate = SnappingDelegate(step: step)
             Kept.delegates.append(delegate)
