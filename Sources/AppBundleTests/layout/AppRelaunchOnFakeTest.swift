@@ -57,22 +57,28 @@ final class AppRelaunchOnFakeTest: XCTestCase {
     /// registered on the focused workspace, and the startup restore sends
     /// each back. A Notes window closed long ago stays a ghost, so restore
     /// mode lasts (`restoreSettle`), as it does with any real arrangement.
-    private func restartMur(_ windows: [TestWindow]) async {
+    private func restartMur(_ windows: [TestWindow], registeredByTheStartupScan: Bool = true) async {
         let file = arrangementStore.url
         arrangementStore = ArrangementStore(url: file)
         resetCoordinatedRestoreForTests()
+        // A new mur has read no title yet.
+        lastKnownWindowTitles = [:]
         let main = focus.workspace
         for w in windows {
             _ = w.nodeWorkspace?.stackingLayout.remove(w.windowId)
             w.bind(to: main.rootTilingContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
         }
-        await $_isStartup.withValue(true) {
+        // The startup scan's task, or another (the focused-window lookup,
+        // the new-window fast path) that got to the windows first.
+        startupBatchIds = Set(windows.map(\.windowId))
+        await $_isStartup.withValue(registeredByTheStartupScan) {
             for w in windows {
                 tryRegisterInStackingLayout(w)
                 restoreWindowStateOnRegister(w)
             }
-            await coordinatedRestoreFinished()
         }
+        startupBatchIds = []
+        await coordinatedRestoreFinished()
         // The save the restore schedules (`persistWindowStateAfterOpen`):
         // in restore mode it only learns which window is which entry.
         await persistWindowStateNow()
@@ -184,6 +190,29 @@ final class AppRelaunchOnFakeTest: XCTestCase {
         XCTAssertTrue(f.nodeWorkspace === six)
         XCTAssertEqual(six.stackingLayout.placements[3], .single(lane: 1, slot: 1))
         XCTAssertEqual(six.stackingLayout.laneWeight(lane: 1), 0.3, accuracy: 1e-9)
+    }
+
+    /// At startup another task registered the windows first: two RustRover
+    /// windows, in columns of their own, took each other's ghost cells
+    /// (nothing is placed yet, so every saved entry is a ghost, and a
+    /// window's title isn't read at startup), were marked back in their
+    /// spot, and the restore left them so (`startupBatchIds`).
+    func testWindowsRegisteredAtStartupByAnotherTaskAreStillRestored() async {
+        let three = Workspace.get(byName: "3")
+        let apps = open(1, Self.brave, "workspace – apps.yml", on: three)
+        let ops = open(2, Self.brave, "workspace-infra – operations.rs", on: three)
+        let c = open(3, Self.creeper, "creeper", on: three)
+        three.stackingLayout.place(1, at: .soleSlot(lane: 0))
+        three.stackingLayout.place(2, at: .single(lane: 1, slot: 0))
+        three.stackingLayout.place(3, at: .single(lane: 1, slot: 1))
+        let before = grid(three).placements
+        await saveWithAGhost()
+        // mur comes back on workspace 3 (`LastWorkspace`).
+        _ = three.focusWorkspace()
+        await restartMur([ops, apps, c], registeredByTheStartupScan: false)
+        XCTAssertTrue(placedAtItsSpotIds.isEmpty)
+        XCTAssertTrue(apps.nodeWorkspace === three)
+        XCTAssertEqual(grid(three).placements, before)
     }
 
     /// The model itself: mur restarting brings workspace 6 back as it was.

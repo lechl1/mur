@@ -240,6 +240,11 @@ enum WindowSystemScenarios {
         defer { observation.stop() }
         await host.quit(pid: pid)
         await host.settle()
+        // macOS drops it from the running apps a moment after the process
+        // exits, sometimes after the settle (once in five runs).
+        for _ in 0 ..< 10 where host.system.runningApps.contains(where: { $0.pid == pid }) {
+            await host.settle()
+        }
         if host.deliversWorkspaceEvents {
             #expect(log.take().contains(.terminated(pid: pid, bundleId: scenarioAppBundleId)))
         }

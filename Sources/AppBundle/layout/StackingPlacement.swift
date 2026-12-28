@@ -124,7 +124,24 @@ func tileInTreeIfInGrid(_ window: Window, in workspace: Workspace) {
 
 @MainActor
 private func markPlacedAtItsSpot(_ window: Window) {
-    if !isStartup, !wasReopenedAtLogin(window) { placedAtItsSpotIds.insert(window.windowId) }
+    if !isStartupWindow(window.windowId), !wasReopenedAtLogin(window) { placedAtItsSpotIds.insert(window.windowId) }
+}
+
+/// mur — the windows the window server listed when mur started, until the
+/// startup scan is over: the startup batch. `isStartup` is a task-local of
+/// the startup refresh, and at startup the focused-window lookup and the
+/// new-window fast path register windows too, from tasks of their own:
+/// such a window counted as opened while mur ran. At the restart of
+/// 2026-12-28 two RustRover windows and a Brave one took their app's
+/// ghost cells that way, the first one the other's, were marked back in
+/// their spot (`placedAtItsSpotIds`), and the startup restore left them
+/// there: the RustRover window in column 0 became a row of column 1.
+@MainActor var startupBatchIds: Set<WindowId> = []
+
+/// Whether `windowId` registers as part of the startup batch.
+@MainActor
+func isStartupWindow(_ windowId: WindowId) -> Bool {
+    isStartup || startupBatchIds.contains(windowId)
 }
 
 /// mur — windows registered while mur was already running (not part of the
@@ -309,7 +326,7 @@ func restoreWindowStateOnRegister(_ window: Window) {
     pendingRestoreIds.insert(window.windowId)
     // A window macOS reopened at login is not one the user opened, even
     // though it registered after the startup batch (`wasReopenedAtLogin`).
-    if !isStartup, !wasReopenedAtLogin(window) { openedLaterIds.insert(window.windowId) }
+    if !isStartupWindow(window.windowId), !wasReopenedAtLogin(window) { openedLaterIds.insert(window.windowId) }
     coordinatedRestoreTask?.cancel()
     coordinatedRestoreTask = Task { @MainActor in
         // The 90ms debounce exists for the startup registration loop. Once

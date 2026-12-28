@@ -146,8 +146,10 @@ final class RealScenarioHost: ScenarioHost {
         try process.run()
         processes.append((process, stdin))
         // A regular or accessory app's windows could be tiled by a mur running here.
+        // It has no window yet; LaunchServices may call it regular for a
+        // moment before it reads the Info.plist (seen once in five runs).
         var policy: NSApplication.ActivationPolicy? = nil
-        for _ in 0 ..< 50 where policy == nil {
+        for _ in 0 ..< 50 where policy != .prohibited {
             try await Task.sleep(for: .milliseconds(50))
             policy = NSRunningApplication(processIdentifier: process.processIdentifier)?.activationPolicy
         }

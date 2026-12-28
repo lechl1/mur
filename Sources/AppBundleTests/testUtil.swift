@@ -28,6 +28,7 @@ func setUpWorkspacesForTests() {
     explicitlyFloatingWindowIds = []
     ghostWindowIds = []
     placedAtItsSpotIds = []
+    startupBatchIds = []
     awayTime = AwayTime()
     backgroundLaunchWindows = BackgroundLaunchWindows()
     unlistedSince = [:]

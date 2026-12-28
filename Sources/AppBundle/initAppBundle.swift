@@ -37,6 +37,9 @@ import Foundation
         // mur — back on the workspace(s) shown before mur quit, before the
         // window scan and the restore (`LastWorkspace.swift`).
         if !restoreLastWorkspaces() { _ = Workspace.all.first?.focusWorkspace() }
+        // mur — the startup batch is the windows there now, whichever task
+        // registers them (`startupBatchIds`).
+        startupBatchIds = Set(windowSystem.windowServerWindows(.all)?.map(\.windowId) ?? [])
         await runHeavyCompleteRefreshSession(
             .startup,
             // It's important for the first initialization to be non cancellable
@@ -44,6 +47,7 @@ import Foundation
             cancellable: false,
             layoutWorkspaces: false,
         )
+        startupBatchIds = []
         try await runLightSession(.startup, .forceRun) {
             smartLayoutAtStartup()
             _ = try await config.afterStartupCommand.runCmdSeq(.defaultEnv, .emptyStdin)

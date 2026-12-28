@@ -28,8 +28,12 @@ final class MacWindow: Window {
         // the same new window at once. Only one registers it (`SingleFlight`):
         // each used to run every step before the duplicate check, taking a
         // `ClosedElsewhere` record each.
-        try await registrations.run(windowId, existing: { allWindowsMap[windowId] }) {
-            try await register(windowId: windowId, macApp: macApp)
+        // A window there when mur started registers as one of the startup
+        // batch, whichever task gets to it first (`startupBatchIds`).
+        try await $_isStartup.withValue(isStartupWindow(windowId)) {
+            try await registrations.run(windowId, existing: { allWindowsMap[windowId] }) {
+                try await register(windowId: windowId, macApp: macApp)
+            }
         }
     }
 

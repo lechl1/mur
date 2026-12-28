@@ -353,7 +353,16 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   restore placed it again, and a filemanager reopened in the minute after
   mur's reinstall moved twice. The saved entry had been claimed by the
   window that closed, so the restore fell back to the window memory's
-  cell by index, older than the screen.
+  cell by index, older than the screen. **The startup batch is the
+  windows there when mur starts** (`startupBatchIds`, read from the window
+  server before the startup scan), not the windows the startup task
+  registers: `isStartup` is that task's task-local, and the focused-window
+  lookup and the new-window fast path register windows at startup too.
+  Such a window counted as opened while mur ran, took its app's ghost
+  cell (nothing is placed yet, so every saved entry is a ghost) and was
+  marked back in its spot: two RustRover windows swapped columns' worth of
+  places, one became a row of the other's column, and the restore left
+  them so.
 - **Only the user floats a window.** A window floats only if it was floated
   through mur — `layout floating` (also from `on-window-detected`) or
   `stacking-float` — and recorded in `explicitlyFloatingWindowIds`. Such a
