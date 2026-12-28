@@ -149,7 +149,7 @@ final class RealScenarioHost: ScenarioHost {
         // It has no window yet; LaunchServices may call it regular for a
         // moment before it reads the Info.plist (seen once in five runs).
         var policy: NSApplication.ActivationPolicy? = nil
-        for _ in 0 ..< 50 where policy != .prohibited {
+        for _ in 0 ..< 200 where policy != .prohibited {
             try await Task.sleep(for: .milliseconds(50))
             policy = NSRunningApplication(processIdentifier: process.processIdentifier)?.activationPolicy
         }

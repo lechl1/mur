@@ -989,15 +989,18 @@ func persistWindowStateNow(
     memory: WindowMemory = windowMemory,
     arrangement: ArrangementStore = arrangementStore,
     terminals: TerminalSessionStore = terminalSessionStore,
+    floats: FloatingWindowStore = floatingWindowStore,
     readDeadline: UInt64 = saveSweepAppDeadline,
 ) async {
     let windows = Workspace.all.flatMap { ws in ws.stackingLayout.placements.keys.compactMap { Window.get(byId: $0) } }
+        + explicitlyFloatingWindows()
     let snapshot = await takeWindowStateSnapshot(windows, deadline: readDeadline)
     if Task.isCancelled { return }
     rememberSweep(snapshot)
     rememberCells(snapshot, in: memory)
     _ = memory.save()
     captureArrangement(snapshot, into: arrangement)
+    captureFloatingWindows(snapshot, into: floats)
     if Task.isCancelled { return }
     await captureAllTerminalSessions(snapshot, into: terminals)
 }

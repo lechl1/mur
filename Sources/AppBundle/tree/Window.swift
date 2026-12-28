@@ -50,6 +50,8 @@ open class Window: TreeNode, Hashable {
     var isMacosFullscreen: Bool { get async throws { false } }
     var isMacosMinimized: Bool { get async throws { false } } // todo replace with enum MacOsWindowNativeState { normal, fullscreen, invisible }
     var isHiddenInCorner: Bool { prevUnhiddenProportionalPositionInsideWorkspaceRect != nil }
+    /// mur — where it was on its monitor before it was hidden, as a fraction.
+    var hiddenProportionalSpot: CGPoint? { prevUnhiddenProportionalPositionInsideWorkspaceRect }
     @MainActor
     func nativeFocus() { die("Not implemented") }
     func getAxRect() async throws -> Rect? { die("Not implemented") }

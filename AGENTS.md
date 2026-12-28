@@ -441,7 +441,23 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   restored**: `WindowMemory.recall` treats an old floating entry as a miss.
   Replaying floating state is how windows that were only briefly floating
   (the float-first mount, an auto-float) stayed floating across every
-  restart. The
+  restart. **Windows floated on purpose keep their workspace**
+  (`FloatingWindows.swift`, `~/.config/mur/floating-windows.json`): every
+  window in `explicitlyFloatingWindowIds` is saved by the sweep with its
+  workspace, its top-left as a fraction of its monitor (a hidden one's
+  from before it was parked) and its size. A window registering takes its
+  entry by pid and window id (the very same window, across mur's restart),
+  or, when it floats from the start anyway, by app and title (its app
+  restarted), and goes back floating to that workspace and spot. Only the
+  same window floats again because it did. They came back on whichever
+  workspace was on screen. **A floating window that opens lines up with
+  the others, once** (`alignFloatingWindows`, `FloatingRow`): every
+  floating window of the workspace goes side by side in one row, in their
+  order on screen with the new one last, centred on the monitor and on
+  their heights; too wide, they overlap evenly from edge to edge. Only
+  when one opens (from the start, or floated by an `on-window-detected`
+  rule) on a workspace on screen: moved afterwards, they stay put, and a
+  window going back to its saved spot doesn't line them up. The
   restore also ranks remembered lanes against the **current** layout's free
   lanes, never back to column 0, so a newcomer can't be ranked onto an
   existing column.

@@ -26,6 +26,8 @@ struct WindowStateSnapshot {
     /// answer and mur never read its title) is missing, and is left out of
     /// the save: a blank title must never be saved as its identity.
     var titles: [WindowId: String] = [:]
+    /// Each window floated on purpose's frame, unless it is hidden.
+    var frames: [WindowId: Rect] = [:]
     /// Each terminal's cwd (`resolveTerminalCwd`), else the last known one.
     var cwds: [WindowId: String] = [:]
     /// Each terminal's Claude conversation (`attributeClaudeSessions`).
@@ -44,6 +46,7 @@ private final class SnapshotReads {
     /// "" for a read that failed (`MacWindow.title` answers "" on an AX error).
     var titles: [WindowId: String] = [:]
     var cwds: [WindowId: String] = [:]
+    var frames: [WindowId: Rect] = [:]
 }
 
 @MainActor
@@ -67,6 +70,13 @@ func takeWindowStateSnapshot(
             _ = try? await withAxDeadline(nanoseconds: deadline) { () async in
                 for window in appWindows {
                     reads.titles[window.windowId] = (try? await window.title) ?? ""
+                    // A floating window's spot (`captureFloatingWindows`); a
+                    // hidden one's is the one it had before it was parked.
+                    if explicitlyFloatingWindowIds.contains(window.windowId), !window.isHiddenInCorner,
+                       let rect = try? await window.getAxRect()
+                    {
+                        reads.frames[window.windowId] = rect
+                    }
                     if isSessionRestoreTerminal(window), let cwd = await resolveTerminalCwd(window) {
                         reads.cwds[window.windowId] = cwd
                     }
@@ -92,6 +102,7 @@ func takeWindowStateSnapshot(
         if isSessionRestoreTerminal(window), let cwd = reads.cwds[id] ?? knownTerminalCwd(id) {
             snapshot.cwds[id] = cwd
         }
+        if let frame = reads.frames[id] { snapshot.frames[id] = frame }
     }
 
     let facts = windows.compactMap { window -> TerminalWindowFacts? in

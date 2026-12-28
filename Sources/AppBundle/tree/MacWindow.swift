@@ -76,9 +76,20 @@ final class MacWindow: Window {
         // a prompt or a report, not a window to work in
         // (`floatsFromStartReason`).
         let floatReason = type == .popup ? nil : try await macApp.floatsFromStartReason(windowId)
-        let floatsFromStart = floatReason != nil
+        var floatsFromStart = floatReason != nil
         // atomic synchronous section, from here: a record taken is used
         if let existing = allWindowsMap[windowId] { return existing }
+        // mur — a window saved floating goes back floating, to its
+        // workspace and its spot (`FloatingWindowStore`).
+        let savedFloat = type == .popup ? nil : floatingWindowStore.take(
+            appId: macApp.rawAppBundleId ?? "", title: title.map { normalizedSessionTitle($0) ?? $0 },
+            pid: macApp.pid, windowId: windowId, floatsAnyway: floatsFromStart,
+        )
+        if let savedFloat {
+            floatsFromStart = true
+            workspace = Workspace.get(byName: savedFloat.workspace)
+            why = "floating, where it was"
+        }
         // mur — the window of a program `mur launch` started: on the
         // workspace the user started it from, placed as a new window, and
         // none of the guesses below (`PendingLaunches`).
@@ -99,7 +110,7 @@ final class MacWindow: Window {
         // wrong workspace" reports: asking mur afterwards can't tell.
         if !isStartup {
             let count = isNewInstance ? ", new window (\(appInstanceCounts.count(macApp.rawAppBundleId ?? "") + 1) open)" : ""
-            let floats = floatReason.map { ", floating: " + $0 } ?? ""
+            let floats = (floatReason ?? (savedFloat != nil ? "saved" : nil)).map { ", floating: " + $0 } ?? ""
             unsafe fputs("mur: \(Date.now.formatted(.iso8601)) window \(windowId) (\(macApp.rawAppBundleId ?? "?")) opened on \(workspace.name): \(why)\(count)\(floats)\n", stderr)
         }
         let data = bindingDataForNewWindow(type, workspace, window: nil)
@@ -114,9 +125,14 @@ final class MacWindow: Window {
         if floatsFromStart {
             explicitlyFloatingWindowIds.insert(windowId)
             window.bindAsFloatingWindow(to: workspace)
-            // Centred on its workspace's monitor: Finder opens its progress
-            // window wherever it last was, often under a tiled window.
-            if let rect {
+            // Back where it was saved; else centred on its workspace's
+            // monitor: Finder opens its progress window wherever it last
+            // was, often under a tiled window (and `alignFloatingWindows`
+            // lines it up with the others below).
+            if let savedFloat {
+                let frame = savedFloatFrame(savedFloat, on: workspace.workspaceMonitor.rect)
+                window.setAxFrame(frame.topLeftCorner, frame.size)
+            } else if let rect {
                 let frame = onscreenFrame(size: rect.size, in: workspace.workspaceMonitor.visibleRect)
                 window.setAxFrame(frame.topLeft, frame.size)
             }
@@ -137,6 +153,11 @@ final class MacWindow: Window {
         // keyed by app + title). Async so it can await the title; corrects
         // the sync heuristic placement above.
         restoreWindowStateOnRegister(window)
+        // mur — a floating window that opens (from the start, or by a rule)
+        // lines up with the others on its workspace, once.
+        if !isStartup, savedFloat == nil, explicitlyFloatingWindowIds.contains(windowId), let ws = window.nodeWorkspace {
+            Task { @MainActor in await alignFloatingWindows(on: ws, newest: window) }
+        }
         // mur — a launched window takes focus where it opened: the app's
         // activation may have handed it to another of its windows first.
         if launch != nil {
