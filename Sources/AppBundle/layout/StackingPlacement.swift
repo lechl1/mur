@@ -375,7 +375,15 @@ func windowsToRestore(_ pending: Set<WindowId>) -> Set<WindowId> {
 /// (no memory) keep their heuristic placement, remembered by real title.
 @MainActor
 private func runCoordinatedRestore() async {
-    let ids = windowsToRestore(pendingRestoreIds)
+    // A window floated on purpose (by the user, a rule, or from the start:
+    // an alert, a window of one width) is no window to restore: the
+    // restore bound it back as tiled into its saved cell, and TailRemote,
+    // floated as it registered, came back as a row at every restart.
+    let ids = windowsToRestore(pendingRestoreIds).filter { id in
+        guard explicitlyFloatingWindowIds.contains(id) else { return true }
+        forgetOpenedLater(id)
+        return false
+    }
     pendingRestoreIds = []
     guard coordinatedRestoreHasWork(batch: ids, isFirst: restoreModeDeadline == nil) else { return }
 

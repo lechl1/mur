@@ -215,6 +215,17 @@ final class AppRelaunchOnFakeTest: XCTestCase {
         XCTAssertEqual(grid(three).placements, before)
     }
 
+    /// TailRemote, floated as it registered (a window of one width), was
+    /// put back in its saved cell by the startup restore.
+    func testAWindowFloatedAsItRegistersStaysFloatingThroughTheRestore() async {
+        let (b, c, f) = await workspaceSix()
+        await saveWithAGhost()
+        explicitlyFloatingWindowIds.insert(f.windowId)
+        await restartMur([b, c, f])
+        XCTAssertNil(six.stackingLayout.placements[f.windowId])
+        XCTAssertFalse(Workspace.all.contains { $0.stackingLayout.placements[f.windowId] != nil })
+    }
+
     /// The model itself: mur restarting brings workspace 6 back as it was.
     func testMurRestartingBringsTheWorkspaceBack() async {
         let (b, c, f) = await workspaceSix()

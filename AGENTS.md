@@ -362,7 +362,10 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   cell (nothing is placed yet, so every saved entry is a ghost) and was
   marked back in its spot: two RustRover windows swapped columns' worth of
   places, one became a row of the other's column, and the restore left
-  them so.
+  them so. **The restore never touches a window floated on purpose**
+  (`explicitlyFloatingWindowIds`): it took every window of the batch and
+  bound a floating one back as tiled, so an alert or a window of one
+  width (TailRemote) open at a restart came back in its saved cell.
 - **Only the user floats a window.** A window floats only if it was floated
   through mur — `layout floating` (also from `on-window-detected`) or
   `stacking-float` — and recorded in `explicitlyFloatingWindowIds`. Such a
