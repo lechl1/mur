@@ -253,8 +253,8 @@ final class MacApp: AbstractApp {
         try await withWindow(windowId) { [appId, pid] window, job in
             if let reason = window.floatsFromStartReason(appId) { return reason }
             guard window.mayBeOfOneSize() else { return nil }
-            return SizeProbe.refusesEverySize(windowSystem, pid: pid, windowId: windowId) == true
-                ? "a window that takes no other size" : nil
+            return SizeProbe.isFixedOnAnAxis(windowSystem, pid: pid, windowId: windowId) == true
+                ? "a window of one width or height" : nil
         } ?? nil
     }
 

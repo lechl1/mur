@@ -44,8 +44,8 @@ struct RealWindowSystemTest {
         try await withRealHost { try await WindowSystemScenarios.aHungAppKeepsItsWindowsButDoesNotAnswer($0) }
     }
 
-    @Test func aWindowOfOneSizeRefusesTheProbe() async throws {
-        try await withRealHost { try await WindowSystemScenarios.aWindowOfOneSizeRefusesTheProbe($0) }
+    @Test func aWindowOfOneWidthIsFoundByTheProbe() async throws {
+        try await withRealHost { try await WindowSystemScenarios.aWindowOfOneWidthIsFoundByTheProbe($0) }
     }
 
     @Test func anAppIsDescribedAndItsQuitIsSeen() async throws {

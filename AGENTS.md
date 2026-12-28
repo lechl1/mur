@@ -381,14 +381,16 @@ tree like i3/sway. This is a core design invariant: keep it that way.
   column it couldn't fill; About This Mac, Calculator, settings windows,
   Join Network, picture-in-picture players and Spotify's miniplayer are
   the same (`axDumps/`, `Mur.isFixedSize`). Buttons don't always say:
-  TailRemote's window (500x615) has its zoom button enabled and takes no
-  other size, and System Settings or VS Code without native fullscreen
-  look the same and do resize. So a standard window without a fullscreen
-  button whose zoom button doesn't decide (`mayBeOfOneSize`) is asked
-  (`SizeProbe`): a point smaller, then a point larger, read back, then its
-  own size again; taking neither, it floats. The real suite checks the
-  probe on an `NSWindow` whose `minSize` and `maxSize` are equal
-  (`aWindowOfOneSizeRefusesTheProbe`). It is read from the window
+  TailRemote's window has its zoom button enabled, is 500pt wide whatever
+  it is asked and takes heights only from about 565 to 665, and System
+  Settings or VS Code without native fullscreen have the same buttons. So
+  a standard window without a fullscreen button whose zoom button doesn't
+  decide (`mayBeOfOneSize`) is asked (`SizeProbe`): 32pt smaller on both
+  axes, then larger, read back, then its own size again. **A window fixed
+  on either axis floats**: one width can't follow its column, one height
+  its row (System Settings, 723pt wide whatever it is asked, floats too).
+  The real suite checks the probe on `NSWindow`s with equal `minSize` and
+  `maxSize` widths (`aWindowOfOneWidthIsFoundByTheProbe`). It is read from the window
   itself at every registration, never remembered for its app: the
   "non-resizable" auto-float this replaces measured a window once,
   floated it, and then floated every later window of its app, which left

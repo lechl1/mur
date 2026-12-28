@@ -122,19 +122,24 @@ enum WindowSystemScenarios {
         #expect(host.system.windowServerWindows(.window(id))?.first?.bounds?.size == CGSize(width: 400, height: 300))
     }
 
-    /// A window of one size takes neither a point less nor a point more,
-    /// and the probe leaves it at its size; a window with a minimum alone,
-    /// at that minimum, still takes a point more.
-    static func aWindowOfOneSizeRefusesTheProbe(_ host: some ScenarioHost) async throws {
+    /// TailRemote: one width, heights in a narrow range. The probe finds
+    /// the fixed axis, a window of one size, and a window at its minimum
+    /// that still grows; each is left at its size.
+    static func aWindowOfOneWidthIsFoundByTheProbe(_ host: some ScenarioHost) async throws {
         let size = CGSize(width: 500, height: 615)
-        let fixed = ScenarioWindow(title: "mur test - one size", frame: CGRect(origin: frame.origin, size: size), minSize: size, maxSize: size)
-        let atMinimum = ScenarioWindow(title: "mur test - at minimum", frame: CGRect(origin: frame.origin, size: size), minSize: size)
-        let (pid, ids) = try await host.open([fixed, atMinimum], sizeStep: nil)
+        let rect = CGRect(origin: frame.origin, size: size)
+        let windows = [
+            ScenarioWindow(title: "mur test - one width", frame: rect, minSize: CGSize(width: 500, height: 565), maxSize: CGSize(width: 500, height: 665)),
+            ScenarioWindow(title: "mur test - one size", frame: rect, minSize: size, maxSize: size),
+            ScenarioWindow(title: "mur test - at minimum", frame: rect, minSize: size),
+        ]
+        let (pid, ids) = try await host.open(windows, sizeStep: nil)
         await host.settle()
-        #expect(SizeProbe.refusesEverySize(host.system, pid: pid, windowId: ids[0]) == true)
-        #expect(try host.system.axWindow(pid: pid, windowId: ids[0])?.frame?.size == size)
-        #expect(SizeProbe.refusesEverySize(host.system, pid: pid, windowId: ids[1]) == false)
-        #expect(try host.system.axWindow(pid: pid, windowId: ids[1])?.frame?.size == size)
+        let fixed = ids.map { SizeProbe.isFixedOnAnAxis(host.system, pid: pid, windowId: $0) }
+        #expect(fixed == [true, true, false])
+        for id in ids {
+            #expect(try host.system.axWindow(pid: pid, windowId: id)?.frame?.size == size)
+        }
     }
 
     /// An app that snaps its size to steps (a terminal's rows and columns)

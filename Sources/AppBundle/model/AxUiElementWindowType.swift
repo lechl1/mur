@@ -136,8 +136,8 @@ extension AxUiElementMock {
     }
 
     /// mur — a standard window with no fullscreen button to use whose zoom
-    /// button doesn't say it's of one size: only asking it tells
-    /// (`SizeProbe`).
+    /// button doesn't say it's of one size: only asking it tells whether
+    /// it takes other widths and heights (`SizeProbe`).
     func mayBeOfOneSize() -> Bool {
         get(Ax.subroleAttr) == kAXStandardWindowSubrole &&
             get(Ax.zoomButtonAttr)?.get(Ax.enabledAttr) != false &&
